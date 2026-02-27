@@ -1043,6 +1043,10 @@ void Builder<Graph>::serialize(Graph *graph, const std::string &filePath,
             serialized = Serialization::serialize(graph, Serialization::Format::BOOST_TEXT);
             break;
         }
+        case SerializationFormat::BOOST_XML: {
+            serialized = Serialization::serialize(graph, Serialization::Format::BOOST_XML);
+            break;
+        }
         case SerializationFormat::PERF_FOLDED: {
             if constexpr (IsSpecializationOf<CCTree, Graph>::value) {
                 std::stringstream sstream;
@@ -1106,6 +1110,10 @@ void Builder<Graph>::deserialize(Graph* graph, const std::string &filePath,
         }
         case SerializationFormat::BOOST_TEXT: {
             Serialization::deserialize(graph, serialized, Serialization::Format::BOOST_TEXT);
+            break;
+        }
+        case SerializationFormat::BOOST_XML: {
+            Serialization::deserialize(graph, serialized, Serialization::Format::BOOST_XML);
             break;
         }
         case SerializationFormat::PERF_FOLDED: {

@@ -14,6 +14,8 @@
 #include <boost/archive/binary_oarchive.hpp>
 #include <boost/archive/text_iarchive.hpp>
 #include <boost/archive/text_oarchive.hpp>
+#include <boost/archive/xml_iarchive.hpp>
+#include <boost/archive/xml_oarchive.hpp>
 
 #include "utils.hpp"
 
@@ -24,6 +26,7 @@ enum class SerializationFormat {
     BOOST_TEXT = 0,
     BOOST_BINARY = 1,
     PERF_FOLDED = 2,
+		BOOST_XML = 3,
 };
 
 /**
@@ -37,6 +40,7 @@ public:
     enum class Format {
         BOOST_TEXT = 0,
         BOOST_BINARY = 1,
+				BOOST_XML = 3,
     };
 
     Serialization() = delete;
@@ -94,6 +98,16 @@ std::string Serialization::serialize(T *obj, Format format) {
             oa << BOOST_SERIALIZATION_NVP(*obj);
             break;
         }
+				case Format::BOOST_XML: {
+						try {
+							boost::archive::xml_oarchive oa(ss);
+							oa << boost::serialization::make_nvp("obj", *obj);
+							break;
+						}
+						catch(const boost::archive::archive_exception& e) {
+
+						}
+					}
         default:
             std::cerr << "[E]: Unimplemented serialization format!" << std::endl;
     }
@@ -118,6 +132,11 @@ void Serialization::deserialize(T *obj, const std::string &data, Format format) 
             ia >> (*obj);
             break;
         }
+				case Format::BOOST_XML: {
+						boost::archive::xml_iarchive ia(ss);
+						ia >> boost::serialization::make_nvp("obj", *obj);
+						break;
+				}
         default:
             std::cerr << "[E]: Unimplemented deserialization format!" << std::endl;
     }
