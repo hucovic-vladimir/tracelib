@@ -7,10 +7,13 @@
 #include <stack>
 #include <iterator>
 #include <cstddef>
+#include <vector>
 #include <boost/serialization/access.hpp>
 #include <boost/serialization/string.hpp>
 #include <boost/serialization/map.hpp>
+#include <boost/serialization/vector.hpp>
 #include <boost/serialization/unordered_map.hpp>
+#include <boost/serialization/unordered_set.hpp>
 #include <boost/serialization/nvp.hpp>
 #include <boost/serialization/split_member.hpp>
 #include <boost/serialization/export.hpp>
@@ -41,6 +44,8 @@ public:
      */
     NodeData* data = nullptr;
 
+		unsigned long postOrderId = 0;
+
     /**
      * @brief The parent node of this node.
      */
@@ -49,7 +54,13 @@ public:
     /**
      * @brief The children of this node in a map where the key is nodes function name.
      */
-    std::map<std::string, CCTNode*> children = {};
+    std::map<std::string, CCTNode*> index = {};
+    /**
+     * @brief The children of this node in left-to-right order.
+     */
+    std::vector<CCTNode*> children = {};
+		bool isLeaf() const { return children.size() == 0; }
+		bool isRoot() const { return functionName == ".ROOT"; }
 
     /**
      * @brief Creates an empty node.
@@ -134,9 +145,9 @@ private:
      */
     template<class Archive>
     void save(Archive & ar, const unsigned int version) const {
-        ar & BOOST_SERIALIZATION_NVP(functionName);
-        ar & BOOST_SERIALIZATION_NVP(data);
-        ar & BOOST_SERIALIZATION_NVP(children);
+        ar & boost::serialization::make_nvp("functionName", functionName);
+        ar & boost::serialization::make_nvp("data", data);
+        ar & boost::serialization::make_nvp("children", children);
         // Doesn't serialize parent (handled by child relationship in the parent)
     }
 
@@ -148,12 +159,16 @@ private:
      */
     template<class Archive>
     void load(Archive & ar, const unsigned int version) {
-        ar & BOOST_SERIALIZATION_NVP(functionName);
-        ar & BOOST_SERIALIZATION_NVP(data);
-        ar & BOOST_SERIALIZATION_NVP(children);
+        ar & boost::serialization::make_nvp("functionName", functionName);
+        ar & boost::serialization::make_nvp("data", data);
+        ar & boost::serialization::make_nvp("children", children);
         // Fix parent pointers after loading children
-        for (auto& pair : children) {
-            pair.second->parent = this;
+        this->index.clear();
+        for (auto* child : children) {
+            if (child != nullptr) {
+                child->parent = this;
+                this->index.emplace(child->functionName, child);
+            }
         }
     }
     BOOST_SERIALIZATION_SPLIT_MEMBER() // Allows to split default serialization function into save and load functions
@@ -167,11 +182,14 @@ CCTNode<NodeData>::CCTNode(const std::string& name, CCTNode *parent) : functionN
 template<class NodeData>
 CCTNode<NodeData>::~CCTNode() {
     delete data;
-    for (auto& [name, node] : this->children) {
-        node->parent = nullptr;
-        delete node;
+    for (auto* node : this->children) {
+        if (node != nullptr) {
+            node->parent = nullptr;
+            delete node;
+        }
     }
     this->children.clear();
+    this->index.clear();
 }
 
 template<class NodeData>
@@ -184,7 +202,12 @@ std::string CCTNode<NodeData>::toString() const {
 template<class NodeData>
 void CCTNode<NodeData>::addChild(CCTNode<NodeData> *child) {
     if (child != nullptr) {
-        this->children.emplace(child->functionName, child);
+        if (this->index.find(child->functionName) != this->index.end()) {
+            return;
+        }
+        child->parent = this;
+        this->index.emplace(child->functionName, child);
+        this->children.push_back(child);
     }
 }
 
@@ -198,17 +221,20 @@ void CCTNode<NodeData>::removeChild(CCTNode<NodeData> *child) {
 
 template<class NodeData>
 void CCTNode<NodeData>::removeChild(const std::string &childName) {
-    auto it = this->children.find(childName);
-    if (it != this->children.end()) {
-        delete it->second;
-        this->children.erase(it);
+    auto it = this->index.find(childName);
+    if (it != this->index.end()) {
+        CCTNode<NodeData>* child = it->second;
+        auto vecIt = std::remove(this->children.begin(), this->children.end(), child);
+        this->children.erase(vecIt, this->children.end());
+        delete child;
+        this->index.erase(it);
     }
 }
 
 template<class NodeData>
 CCTNode<NodeData> * CCTNode<NodeData>::getChild(const std::string &childName) {
-    auto it = this->children.find(childName);
-    return it != this->children.end() ? it->second : nullptr;
+    auto it = this->index.find(childName);
+    return it != this->index.end() ? it->second : nullptr;
 }
 
 
@@ -269,11 +295,15 @@ public:
      */
     void setCurrentNode(CCTNode<NodeData>* node);
 
+		void assignPostOrderIds();
+
     /**
      * @brief Retrieves the root node of the tree.
      * @return root node
      */
     CCTNode<NodeData>* getRootNode();
+
+		CCTNode<NodeData>* getActualRootNode();
 
     /**
      * @brief Retrieves the parent of the current node.
@@ -413,7 +443,7 @@ public:
             CCTNode<NodeData>* node = stack.top();
             stack.pop();
             for (auto it = node->children.rbegin(); it != node->children.rend(); ++it) {
-                stack.push(it->second);
+                stack.push(*it);
             }
             // Update current node
             this->currentNode = stack.empty() ? nullptr : stack.top();
@@ -454,7 +484,7 @@ public:
                 if (!visited) {
                     visited = true;
                     for (auto it = node->children.rbegin(); it != node->children.rend(); ++it) {
-                        auto* child = it->second;
+                        auto* child = *it;
                         if (child != nullptr) {
                             this->stack.push({child, false});
                         }
@@ -582,7 +612,7 @@ public:
             auto *node = this->queue.front();
             this->queue.pop_front();
             // Add children to the queue
-            for (auto& [name, child] : node->children) {
+            for (auto* child : node->children) {
                 this->queue.push_back(child);
             }
             // Update the current node
@@ -711,11 +741,11 @@ private:
     template<class Archive>
     void save(Archive & ar, const unsigned int version) const {
         // Serialize root pointer - this will trigger serialization of the entire tree
-        ar & BOOST_SERIALIZATION_NVP(root);
-        ar & BOOST_SERIALIZATION_NVP(currentNode);
-        ar & BOOST_SERIALIZATION_NVP(processName);
-        ar & BOOST_SERIALIZATION_NVP(pid);
-        ar & BOOST_SERIALIZATION_NVP(tid);
+        ar & boost::serialization::make_nvp("root", root);
+        ar & boost::serialization::make_nvp("currentNode", currentNode);
+        ar & boost::serialization::make_nvp("processName", processName);
+        ar & boost::serialization::make_nvp("pid", pid);
+        ar & boost::serialization::make_nvp("tid", tid);
     }
 
     /**
@@ -729,14 +759,23 @@ private:
         delete this->root; // First delete automatically created auxiliary root
         this->root = nullptr;
         this->currentNode = nullptr;
-        ar & BOOST_SERIALIZATION_NVP(root);
-        ar & BOOST_SERIALIZATION_NVP(currentNode);
-        ar & BOOST_SERIALIZATION_NVP(processName);
-        ar & BOOST_SERIALIZATION_NVP(pid);
-        ar & BOOST_SERIALIZATION_NVP(tid);
+        ar & boost::serialization::make_nvp("root", root);
+        ar & boost::serialization::make_nvp("currentNode", currentNode);
+        ar & boost::serialization::make_nvp("processName", processName);
+        ar & boost::serialization::make_nvp("pid", pid);
+        ar & boost::serialization::make_nvp("tid", tid);
     }
     BOOST_SERIALIZATION_SPLIT_MEMBER() // Allows to split default serialization function into save and load functions
 };
+
+template<class NodeData>
+void CCTree<NodeData>::assignPostOrderIds() {
+	unsigned i = 0;
+	for(auto it = this->postOrderBegin(); it != this->postOrderEnd(); ++it) {
+		std::cerr << "Assigning ID " << i << " to " << it->toString() << std::endl;
+		it->postOrderId = i++;
+	}
+}
 
 template<class NodeData>
 CCTree<NodeData>::CCTree() {
@@ -767,18 +806,18 @@ CCTNode<NodeData> * CCTree<NodeData>::getRootNode() {
 }
 
 template<class NodeData>
+CCTNode<NodeData> * CCTree<NodeData>::getActualRootNode() {
+    return this->root->children.empty() ? nullptr : this->root->children[0];
+}
+
+template<class NodeData>
 CCTNode<NodeData>* CCTree<NodeData>::getParentOfCurrentNode() {
     return this->currentNode->parent;
 }
 
 template<class NodeData>
 CCTNode<NodeData>* CCTree<NodeData>::getChildOfCurrentNode(std::string &name) {
-    for (auto& [nodeName, nodePointer] : this->currentNode->children) {
-        if (name == nodeName) {
-            return nodePointer;
-        }
-    }
-    return nullptr;
+    return this->currentNode != nullptr ? this->currentNode->getChild(name) : nullptr;
 }
 
 template<class NodeData>
@@ -786,7 +825,7 @@ CCTNode<NodeData>* CCTree<NodeData>::addNewChildToCurrentNode(std::string &name)
     // Note: expactes that the node name does not exist in children yet
     if (this->currentNode != nullptr) {
         auto *newChildNode = new CCTNode<NodeData>(name, this->currentNode);
-        this->currentNode->children.emplace(newChildNode->functionName, newChildNode);
+        this->currentNode->addChild(newChildNode);
         return newChildNode;
     }
     return nullptr;
@@ -1009,7 +1048,7 @@ std::string CCTree<NodeData>::toString() const {
         stack.emplace(nullptr);
         offset += " | ";
         for (auto it = currentNode->children.rbegin(); it != currentNode->children.rend(); ++it) {
-            stack.emplace(it->second);
+            stack.emplace(*it);
         }
     }
     return sstream.str();
@@ -1275,7 +1314,7 @@ private:
      */
     template<class Archive>
     void serialize(Archive & ar, const unsigned int version) {
-        ar & BOOST_SERIALIZATION_NVP(this->forestMap);
+        ar & boost::serialization::make_nvp("forestMap", forestMap);
     }
 };
 

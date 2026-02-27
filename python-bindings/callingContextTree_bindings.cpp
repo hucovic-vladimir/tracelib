@@ -29,6 +29,7 @@ void bindCCTClassesForType(py::module& m, const std::string& typeName) {
         .def_readonly("function_name", &CCTNodeClass::functionName)
         .def_readonly("data", &CCTNodeClass::data, py::return_value_policy::reference_internal, py::keep_alive<0,1>())
         .def_readonly("parent", &CCTNodeClass::parent, py::return_value_policy::reference_internal, py::keep_alive<0,1>())
+        .def_readonly("index", &CCTNodeClass::index, py::return_value_policy::reference_internal, py::keep_alive<0,1>())
         .def_readonly("children", &CCTNodeClass::children, py::return_value_policy::reference_internal, py::keep_alive<0,1>())
         .def("get_child", &CCTNodeClass::getChild,
             py::arg("child_name"),

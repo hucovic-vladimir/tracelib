@@ -12,5 +12,6 @@
 #include "tracelib/callGraph.hpp"
 #include "tracelib/callingContextTree.hpp"
 #include "tracelib/builder.hpp"
+#include "tracelib/apTed.hpp"
 
 #endif //TRACELIB_HPP

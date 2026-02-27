@@ -1,6 +1,9 @@
 cmake_minimum_required(VERSION 3.24)
 project(tracelib VERSION 1.0 LANGUAGES CXX DESCRIPTION "Library for representation and manipulation of performance traces")
 include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+
+set(INSTALL_CONFIGDIR "${CMAKE_INSTALL_LIBDIR}/cmake/${PROJECT_NAME}")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -39,19 +42,45 @@ set_target_properties(${PROJECT_NAME} PROPERTIES
         VERSION ${PROJECT_VERSION}
         SOVERSION ${PROJECT_VERSION_MAJOR}
 )
-target_link_libraries(${PROJECT_NAME} PRIVATE
-        Boost::serialization
-        nlohmann_json::nlohmann_json
-        zstd
+target_link_libraries(${PROJECT_NAME}
+	PRIVATE Boost::serialization
+  PUBLIC nlohmann_json::nlohmann_json
+	PUBLIC zstd::libzstd_shared
 )
 
 install(TARGETS ${PROJECT_NAME} # EXPORT tracelibConfig
+		EXPORT tracelibTargets
     ARCHIVE  DESTINATION lib
     LIBRARY  DESTINATION lib
     RUNTIME  DESTINATION bin
     INCLUDES DESTINATION include
 )
 install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+
+install(EXPORT tracelibTargets
+		FILE tracelibTargets.cmake
+		NAMESPACE tracelib::
+		DESTINATION ${INSTALL_CONFIGDIR}
+)
+
+configure_package_config_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/cmake/tracelibConfig.cmake.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/tracelibConfig.cmake"
+    INSTALL_DESTINATION ${INSTALL_CONFIGDIR}
+)
+
+write_basic_package_version_file(
+    "${CMAKE_CURRENT_BINARY_DIR}/tracelibConfigVersion.cmake"
+    VERSION ${PROJECT_VERSION}
+    COMPATIBILITY SameMajorVersion
+)
+
+install(FILES
+    "${CMAKE_CURRENT_BINARY_DIR}/tracelibConfig.cmake"
+    "${CMAKE_CURRENT_BINARY_DIR}/tracelibConfigVersion.cmake"
+    DESTINATION ${INSTALL_CONFIGDIR}
+)
+
 
 if(INCLUDE_PYTHON_BINDINGS)
     add_subdirectory(python-bindings)
