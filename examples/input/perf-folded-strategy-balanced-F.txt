@@ -1,0 +1,7 @@
+example;M 120
+example;M;L 50
+example;M;R 50
+example;M;L;LL 20
+example;M;L;LR 20
+example;M;R;RL 20
+example;M;R;RR 20

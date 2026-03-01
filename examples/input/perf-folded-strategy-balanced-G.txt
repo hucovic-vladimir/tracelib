@@ -1,0 +1,6 @@
+example;N 120
+example;N;P 55
+example;N;Q 55
+example;N;P;PP 20
+example;N;P;PQ 20
+example;N;Q;QP 20

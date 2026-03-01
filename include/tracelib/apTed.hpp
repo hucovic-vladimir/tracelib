@@ -1,5 +1,7 @@
 #include "callingContextTree.hpp"
+#include <array>
 #include <set>
+#include <unordered_map>
 
 template<class NodeData>
 using EditOperation = Operation<CCTNode<NodeData>>;
@@ -43,9 +45,9 @@ struct StrategyArrays {
 	std::vector<int> leafRow;
 
 	StrategyArrays(int fSize, int gSize) {
-		LF = std::vector<std::vector<int>>(fSize);
-		RF = std::vector<std::vector<int>>(fSize);
-		IF = std::vector<std::vector<int>>(fSize);
+		LF = std::vector<std::vector<int>>(fSize, std::vector<int>(gSize));
+		RF = std::vector<std::vector<int>>(fSize, std::vector<int>(gSize));
+		IF = std::vector<std::vector<int>>(fSize, std::vector<int>(gSize));
 		
 		STR = std::vector<std::vector<Choice>>(fSize, std::vector<Choice>(gSize));
 
@@ -54,38 +56,163 @@ struct StrategyArrays {
 		IG = std::vector<int>(gSize);
 		leafRow = std::vector<int>(gSize);
 	}
+
+	std::string toString() {
+		std::stringstream sstream;
+		sstream << "LF:\n";
+		for(const auto& row : LF) {
+			for(int val : row) {
+				sstream << val << " ";
+			}
+			sstream << "\n";
+		}
+		sstream << "RF:\n";
+		for(const auto& row : RF) {
+			for(int val : row) {
+				sstream << val << " ";
+			}
+			sstream << "\n";
+		}
+		sstream << "IF:\n";
+		for(const auto& row : IF) {
+			for(int val : row) {
+				sstream << val << " ";
+			}
+			sstream << "\n";
+		}
+
+		sstream << "LG:\n";
+		for(int val : LG) {
+			sstream << val << " ";
+		}
+		sstream << "\nRG:\n";
+		for(int val : RG) {
+			sstream << val << " ";
+		}
+		sstream << "\nIG:\n";
+		for(int val : IG) {
+			sstream << val << " ";
+		}
+
+		sstream << "STR:\n";
+		for(const auto& row : STR) {
+			for(const Choice& choice : row) {
+				sstream << "(" << (choice.side == Side::IN_F ? "F" : "G") << ", " << (choice.type == PathType::INNER ? "Inner" : (choice.type == PathType::LEFT ? "Left" : "Right")) << ", " << choice.cost << ") ";
+			}
+			sstream << "\n";
+		}
+
+		return sstream.str();
+	}
+};
+
+inline std::size_t pathTypeToIndex(PathType pathType) {
+	return static_cast<std::size_t>(pathType);
+}
+
+template <class NodeData>
+struct AptedNodeCache {
+	unsigned long subtreeSize = 0;
+	unsigned long totalDecompositionSize = 0;
+	unsigned long sumSubtreeSizes = 0;
+	std::array<unsigned long, 3> numberOfRelevantSubforestsByPathType = {0, 0, 0};
+	bool hasSubtreeSize = false;
+	bool hasTotalDecompositionSize = false;
+	std::array<bool, 3> hasNumberOfRelevantSubforestsByPathType = {false, false, false};
 };
 
 template <class NodeData>
-long computeFullDecompositionSize(CCTree<NodeData>& F) {
-	// RTED, Lemma 1: the number of subproblems in the full decomposition is
-	// A(F) = [ |F| x (|F| + 3) ] / 2 - sum(|F_v| for v in F)
-	unsigned n = F.getNumberOfNodes();
-	unsigned long sumSubtreeSizes = 0;
-	std::vector<unsigned> subtreeSizes(n, 0);
-	for(auto it = F.postOrderBegin(); it != F.postOrderEnd(); ++it) {
-		CCTNode<NodeData>* node = *it;
-		unsigned long size = 1; 
-		for(auto* child : node->children) {
-			size += subtreeSizes[child->postOrderId];
-		}
-		subtreeSizes[node->postOrderId] = size;
-		sumSubtreeSizes += size;
+class AptedCacheContext {
+public:
+	std::unordered_map<CCTNode<NodeData>*, AptedNodeCache<NodeData>> nodeCaches;
+
+	AptedCacheContext() = default;
+
+	AptedNodeCache<NodeData>& node(CCTNode<NodeData>& n) {
+		return nodeCaches[&n];
 	}
-	return (n * (n + 3)) / 2 - sumSubtreeSizes;
+
+	void invalidateUpwards(CCTNode<NodeData>& n) {
+		for(CCTNode<NodeData>* node = &n; node != nullptr; node = node->parent) {
+			nodeCaches.erase(node);
+		}
+	}
+
+	void clear() {
+		nodeCaches.clear();
+	}
+};
+
+template <class NodeData>
+void computeAptedNodeMetrics(CCTNode<NodeData>& root, AptedCacheContext<NodeData>& context) {
+	AptedNodeCache<NodeData>& rootCache = context.node(root);
+	if(rootCache.hasSubtreeSize && rootCache.hasTotalDecompositionSize) {
+		return;
+	}
+
+	unsigned long size = 1;
+	unsigned long sumSubtreeSizes = 0;
+	for(auto* child : root.children) {
+		computeAptedNodeMetrics(*child, context);
+		AptedNodeCache<NodeData>& childCache = context.node(*child);
+		size += childCache.subtreeSize;
+		sumSubtreeSizes += childCache.sumSubtreeSizes;
+	}
+	sumSubtreeSizes += size;
+
+	rootCache.subtreeSize = size;
+	rootCache.sumSubtreeSizes = sumSubtreeSizes;
+	rootCache.totalDecompositionSize = (size * (size + 3)) / 2 - sumSubtreeSizes;
+	rootCache.hasSubtreeSize = true;
+	rootCache.hasTotalDecompositionSize = true;
+
+	unsigned long leftPathRelevantSubforests = getNumberOfRelevantSubforests(PathType::LEFT, root, context);
+	unsigned long rightPathRelevantSubforests = getNumberOfRelevantSubforests(PathType::RIGHT, root, context);
+	unsigned long heavyPathRelevantSubforests = getNumberOfRelevantSubforests(PathType::INNER, root, context);
+
+	rootCache.numberOfRelevantSubforestsByPathType[pathTypeToIndex(PathType::LEFT)] = leftPathRelevantSubforests;
+	rootCache.numberOfRelevantSubforestsByPathType[pathTypeToIndex(PathType::RIGHT)] = rightPathRelevantSubforests;
+	rootCache.numberOfRelevantSubforestsByPathType[pathTypeToIndex(PathType::INNER)] = heavyPathRelevantSubforests;
+
+	rootCache.hasNumberOfRelevantSubforestsByPathType = {true, true, true};
+
+}
+
+template <class NodeData>
+void computeAptedNodeMetrics(CCTNode<NodeData>& root) {
+	AptedCacheContext<NodeData> context;
+	computeAptedNodeMetrics(root, context);
+}
+
+template <class NodeData>
+long computeFullDecompositionSize(CCTree<NodeData>& F, AptedCacheContext<NodeData>& context) {
+	CCTNode<NodeData>* root = F.getActualNode();
+	computeAptedNodeMetrics(*root, context);
+	return context.node(*root).totalDecompositionSize;
+}
+
+template <class NodeData>
+long computeFullDecompositionSize(CCTNode<NodeData>& root, AptedCacheContext<NodeData>& context) {
+	computeAptedNodeMetrics(root, context);
+	return context.node(root).totalDecompositionSize;
+}
+
+template <class NodeData>
+long computeFullDecompositionSize(CCTree<NodeData>& F) {
+	AptedCacheContext<NodeData> context;
+	return computeFullDecompositionSize(F, context);
+}
+
+template <class NodeData>
+int getSubtreeSize(CCTNode<NodeData>& root, AptedCacheContext<NodeData>& context) {
+	computeAptedNodeMetrics(root, context);
+	return static_cast<int>(context.node(root).subtreeSize);
 }
 
 template <class NodeData>
 int getSubtreeSize(CCTNode<NodeData>& root) {
-	if(root.isLeaf()) {
-		return 1;
-	} else {
-		int size = 1;
-		for(auto* child : root.children) {
-			size += getSubtreeSize(*child);
-		}
-		return size;
-	}
+	AptedCacheContext<NodeData> context;
+	return getSubtreeSize(root, context);
 }
 
 template <class NodeData>
@@ -117,7 +244,7 @@ std::vector<CCTNode<NodeData>*> getRightPathNodes(CCTNode<NodeData>& tree) {
 }
 
 template <class NodeData>
-std::vector<CCTNode<NodeData>*> getHeavyPathNodes(CCTNode<NodeData>& tree) {
+std::vector<CCTNode<NodeData>*> getHeavyPathNodes(CCTNode<NodeData>& tree, AptedCacheContext<NodeData>& context) {
 	std::vector<CCTNode<NodeData>*> path{};
 	CCTNode<NodeData>* current = &tree;
 	while(current != nullptr) {
@@ -127,7 +254,7 @@ std::vector<CCTNode<NodeData>*> getHeavyPathNodes(CCTNode<NodeData>& tree) {
 		}
 		CCTNode<NodeData>* heavyChild = current->children.front();
 		for(auto* child : current->children) {
-			if(getSubtreeSize(*child) > getSubtreeSize(*heavyChild)) {
+			if(getSubtreeSize(*child, context) > getSubtreeSize(*heavyChild, context)) {
 				heavyChild = child;
 			}
 		}
@@ -138,7 +265,7 @@ std::vector<CCTNode<NodeData>*> getHeavyPathNodes(CCTNode<NodeData>& tree) {
 
 // Relevant subtrees with respect to path L or R: RTED, Lemma 3
 template <class NodeData>
-std::vector<CCTNode<NodeData>*> getRelevantSubtrees(PathType pathType, CCTNode<NodeData>& tree) {
+std::vector<CCTNode<NodeData>*> getRelevantSubtrees(PathType pathType, CCTNode<NodeData>& tree, AptedCacheContext<NodeData>& context) {
 	std::vector<CCTNode<NodeData>*> relevantSubtrees{};
 	std::vector<CCTNode<NodeData>*> path{};
 	std::map<CCTNode<NodeData>*, bool> isOnPath{};
@@ -150,7 +277,7 @@ std::vector<CCTNode<NodeData>*> getRelevantSubtrees(PathType pathType, CCTNode<N
 		path = getRightPathNodes(tree);
 	}
 	else {
-		path = getHeavyPathNodes(tree);
+		path = getHeavyPathNodes(tree, context);
 	}
 
 	for(auto* node : path) {
@@ -168,11 +295,12 @@ std::vector<CCTNode<NodeData>*> getRelevantSubtrees(PathType pathType, CCTNode<N
 }
 
 template <class NodeData>
-std::vector<CCTNode<NodeData>*> getRelevantSubtreesOfFullPartitioning(PathType pathType, CCTNode<NodeData>& tree) {
+std::vector<CCTNode<NodeData>*> getRelevantSubtreesOfFullPartitioning(PathType pathType, CCTNode<NodeData>& tree, AptedCacheContext<NodeData>& context) {
 	std::vector<CCTNode<NodeData>*> relevantSubtrees{&tree};
-	for(auto* subtree : getRelevantSubtrees(pathType, tree)) {
+	auto subtrees = getRelevantSubtrees(pathType, tree, context);
+	for(auto* subtree : subtrees) {
 		relevantSubtrees.push_back(subtree);
-		std::vector<CCTNode<NodeData>*> subSubtrees = getRelevantSubtreesOfFullPartitioning(pathType, *subtree);
+		std::vector<CCTNode<NodeData>*> subSubtrees = getRelevantSubtreesOfFullPartitioning(pathType, *subtree, context);
 		relevantSubtrees.insert(relevantSubtrees.end(), subSubtrees.begin(), subSubtrees.end());
 		// eliminate duplicates
 		std::set<CCTNode<NodeData>*> uniqueSubtrees(relevantSubtrees.begin(), relevantSubtrees.end());
@@ -182,41 +310,100 @@ std::vector<CCTNode<NodeData>*> getRelevantSubtreesOfFullPartitioning(PathType p
 }
 
 template <class NodeData>
-unsigned getNumberOfRelevantSubforests(PathType pathType, CCTNode<NodeData>& tree) {
-	std::vector<CCTNode<NodeData>*> relevantSubtrees = getRelevantSubtreesOfFullPartitioning(pathType, tree);
+unsigned getNumberOfRelevantSubforests(PathType pathType, CCTNode<NodeData>& tree, AptedCacheContext<NodeData>& context) {
+	std::size_t pathTypeIndex = pathTypeToIndex(pathType);
+	AptedNodeCache<NodeData>& treeCache = context.node(tree);
+	if(treeCache.hasNumberOfRelevantSubforestsByPathType[pathTypeIndex]) {
+		return treeCache.numberOfRelevantSubforestsByPathType[pathTypeIndex];
+	}
+
+	std::vector<CCTNode<NodeData>*> relevantSubtrees = getRelevantSubtreesOfFullPartitioning(pathType, tree, context);
 
 	unsigned count = 0;
 	for(auto* subtree : relevantSubtrees) {
-		count += getSubtreeSize(*subtree);
+		count += getSubtreeSize(*subtree, context);
 	}
+
+	treeCache.numberOfRelevantSubforestsByPathType[pathTypeIndex] = count;
+	treeCache.hasNumberOfRelevantSubforestsByPathType[pathTypeIndex] = true;
 
 	return count;
 }
 
 template <class NodeData>
-std::vector<Choice> getChoicesAndCostCosts(CCTNode<NodeData>& rootF, CCTNode<NodeData>& rootG, StrategyArrays& strategy) {
+unsigned getNumberOfRelevantSubforests(PathType pathType, CCTNode<NodeData>& tree) {
+	AptedCacheContext<NodeData> context;
+	return getNumberOfRelevantSubforests(pathType, tree, context);
+}
+
+template <class NodeData>
+std::vector<Choice> getChoicesAndCosts(CCTNode<NodeData>& rootF, CCTNode<NodeData>& rootG, StrategyArrays& strategy, AptedCacheContext<NodeData>& context) {
 	std::vector<Choice> choices{};
+
+	AptedNodeCache cacheF = context.node(rootF);
+	AptedNodeCache cacheG = context.node(rootG);
 
 	// Side: F, Heavy path
 	{
-		unsigned subtreeSize = getSubtreeSize(rootF);
-		unsigned fullDecompositionSize = computeFullDecompositionSize(rootG); 
-		unsigned long cost = subtreeSize * fullDecompositionSize + strategy.IF.at(rootF.postOrderId).at(rootG.postOrderId);
+		unsigned subtreeSize = cacheF.subtreeSize;
+		unsigned totalDecompositionSize = cacheG.totalDecompositionSize;
+		unsigned long cost = subtreeSize * totalDecompositionSize + strategy.IF.at(rootF.postOrderId).at(rootG.postOrderId);
 		Choice choice = {Side::IN_F, PathType::INNER, cost};
 		choices.push_back(choice);
 	}
 
 	// Side: G, Heavy path
+	{
+		unsigned subtreeSize = cacheG.subtreeSize;
+		unsigned totalDecompositionSize = cacheF.totalDecompositionSize;
+		unsigned long cost = subtreeSize * totalDecompositionSize + strategy.IG.at(rootG.postOrderId);
+		Choice choice = {Side::IN_G, PathType::INNER, cost};
+		choices.push_back(choice);
+	}
 	
 	// Side: F, Left path
+	{
+		unsigned subtreeSize = cacheF.subtreeSize;
+		unsigned totalDecompositionSize = cacheG.numberOfRelevantSubforestsByPathType[pathTypeToIndex(PathType::LEFT)];
+		unsigned long cost = subtreeSize * totalDecompositionSize + strategy.LF.at(rootF.postOrderId).at(rootG.postOrderId);
+		Choice choice = {Side::IN_F, PathType::LEFT, cost};
+		choices.push_back(choice);
+	}
 	
 	// Side: G, Left path
+	{
+		unsigned subtreeSize = cacheG.subtreeSize;
+		unsigned totalDecompositionSize = cacheF.numberOfRelevantSubforestsByPathType[pathTypeToIndex(PathType::LEFT)];
+		unsigned long cost = subtreeSize * totalDecompositionSize + strategy.LG.at(rootG.postOrderId);
+		Choice choice = {Side::IN_G, PathType::LEFT, cost};
+		choices.push_back(choice);
+	}
 
 	// Side: F, Right path
+	{
+		unsigned subtreeSize = cacheF.subtreeSize;
+		unsigned totalDecompositionSize = cacheG.numberOfRelevantSubforestsByPathType[pathTypeToIndex(PathType::RIGHT)];
+		unsigned long cost = subtreeSize * totalDecompositionSize + strategy.RF.at(rootF.postOrderId).at(rootG.postOrderId);
+		Choice choice = {Side::IN_F, PathType::RIGHT, cost};
+		choices.push_back(choice);
+	}
 	
 	// Side: G, Right path
+	{
+		unsigned subtreeSize = cacheG.subtreeSize;
+		unsigned totalDecompositionSize = cacheF.numberOfRelevantSubforestsByPathType[pathTypeToIndex(PathType::RIGHT)];
+		unsigned long cost = subtreeSize * totalDecompositionSize + strategy.RG.at(rootG.postOrderId);
+		Choice choice = {Side::IN_G, PathType::RIGHT, cost};
+		choices.push_back(choice);
+	}
 
 	return choices;
+}
+
+template <class NodeData>
+std::vector<Choice> getChoicesAndCosts(CCTNode<NodeData>& rootF, CCTNode<NodeData>& rootG, StrategyArrays& strategy) {
+	AptedCacheContext<NodeData> context;
+	return getChoicesAndCosts(rootF, rootG, strategy, context);
 }
 
 Choice getBestChoice(std::vector<Choice> choiced) {
@@ -226,8 +413,43 @@ Choice getBestChoice(std::vector<Choice> choiced) {
 	return *bestChoiceIt;
 }
 
+
 template <class NodeData>
-StrategyArrays getOptimalStrategy(CCTree<NodeData> &F, CCTree<NodeData> &G) {
+bool isLeftmostChild(CCTNode<NodeData>& node) {
+	if(node.parent == nullptr) {
+		return true;
+	}
+	return node.parent->children.front() == &node;
+}
+
+template <class NodeData>
+bool isRightmostChild(CCTNode<NodeData>& node) {
+	if(node.parent == nullptr) {
+		return true;
+	}
+	return node.parent->children.back() == &node;
+}
+
+template <class NodeData>
+bool isHeavyChild(CCTNode<NodeData>& node, AptedCacheContext<NodeData>& context) {
+	if(node.parent == nullptr) {
+		return true;
+	}
+	CCTNode<NodeData>* heavyChild = node.parent->children.front();
+	for(auto* child : node.parent->children) {
+		if(context.node(*child).subtreeSize > context.node(*heavyChild).subtreeSize) {
+			heavyChild = child;
+		}
+	}
+	return heavyChild == &node;
+}
+
+template <class NodeData>
+StrategyArrays getOptimalStrategy(CCTree<NodeData> &F, CCTree<NodeData> &G, AptedCacheContext<NodeData>& context) {
+	context.clear();
+	computeAptedNodeMetrics(*F.getRootNode(), context);
+	computeAptedNodeMetrics(*G.getRootNode(), context);
+
 	StrategyArrays strategy(F.getNumberOfNodes(), G.getNumberOfNodes());
 	F.assignPostOrderIds();
 	G.assignPostOrderIds();
@@ -248,8 +470,29 @@ StrategyArrays getOptimalStrategy(CCTree<NodeData> &F, CCTree<NodeData> &G) {
 				strategy.RG.at(idG) = 0;
 				strategy.IG.at(idG) = 0;
 			}
+			std::vector<Choice> choices = getChoicesAndCosts(*nodeF, *nodeG, strategy, context);
+			Choice bestChoice = getBestChoice(choices);
+			strategy.STR.at(id).at(idG) = bestChoice;
+			unsigned FParentId = nodeF->parent != nullptr ? nodeF->parent->postOrderId : 0;
+			unsigned GParentId = nodeG->parent != nullptr ? nodeG->parent->postOrderId : 0;
+				if(nodeF->parent != nullptr) {
+					strategy.LF.at(FParentId).at(idG) += isLeftmostChild(*nodeF) ?  strategy.LF.at(id).at(idG) : bestChoice.cost;
+					strategy.RF.at(FParentId).at(idG) += isRightmostChild(*nodeF) ? strategy.RF.at(id).at(idG) : bestChoice.cost;
+					strategy.IF.at(FParentId).at(idG) += isHeavyChild(*nodeF, context) ? strategy.IF.at(id).at(idG) : bestChoice.cost;
+				}
+				if(nodeG->parent != nullptr) {
+					strategy.LG.at(GParentId) += isLeftmostChild(*nodeG) ? strategy.LG.at(idG) : bestChoice.cost;
+					strategy.RG.at(GParentId) += isRightmostChild(*nodeG) ? strategy.RG.at(idG) : bestChoice.cost;
+					strategy.IG.at(GParentId) += isHeavyChild(*nodeG, context) ? strategy.IG.at(idG) : bestChoice.cost;
+				}
 		}
 	}
-	
+	std::cerr << "Optimal strategy:\n" << strategy.toString() << std::endl;
 	return strategy;
+}
+
+template <class NodeData>
+StrategyArrays getOptimalStrategy(CCTree<NodeData> &F, CCTree<NodeData> &G) {
+	AptedCacheContext<NodeData> context;
+	return getOptimalStrategy(F, G, context);
 }

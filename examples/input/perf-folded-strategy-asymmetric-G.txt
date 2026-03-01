@@ -1,0 +1,5 @@
+example;T 140
+example;T;U 90
+example;T;V 30
+example;T;U;W 50
+example;T;U;W;Z 25

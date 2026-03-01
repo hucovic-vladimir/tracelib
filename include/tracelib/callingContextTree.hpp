@@ -22,7 +22,6 @@
 
 #define AUXILIARY_ROOT_NAME ".ROOT"
 
-
 /**
  * @brief A class representing a node in Calling Context Tree (CCT) structure.
  * @tparam NodeData A derived class from NodeData. Although this is not enforced, the Builder class expects the methods
@@ -60,7 +59,8 @@ public:
      */
     std::vector<CCTNode*> children = {};
 		bool isLeaf() const { return children.size() == 0; }
-		bool isRoot() const { return functionName == ".ROOT"; }
+		bool isRoot() const { return functionName == AUXILIARY_ROOT_NAME; }
+		bool isActualRoot() const { return this->parent && this->parent->isRoot(); }
 
     /**
      * @brief Creates an empty node.
@@ -236,7 +236,6 @@ CCTNode<NodeData> * CCTNode<NodeData>::getChild(const std::string &childName) {
     auto it = this->index.find(childName);
     return it != this->index.end() ? it->second : nullptr;
 }
-
 
 /**
  * @brief A class representing a Calling Context Tree (CCT).

@@ -1,0 +1,6 @@
+example;S 150
+example;S;A 80
+example;S;B 40
+example;S;A;C 40
+example;S;A;C;D 20
+example;S;B;E 15

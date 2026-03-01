@@ -20,6 +20,18 @@ target_link_libraries(example PUBLIC tracelib PRIVATE
         zstd
 )
 
+# Add strategy example target
+add_executable(strategy_example)
+target_compile_options(strategy_example PRIVATE -g -Wno-unused-parameter -flto=auto)
+target_sources(strategy_example PRIVATE
+        program/strategy_example.cpp
+)
+target_link_libraries(strategy_example PUBLIC tracelib PRIVATE
+        Boost::serialization
+        nlohmann_json::nlohmann_json
+        zstd::libzstd_shared
+)
+
 # Add python example to the build
 configure_file(python-program/example.py ${CMAKE_CURRENT_BINARY_DIR}/example.py COPYONLY)
 

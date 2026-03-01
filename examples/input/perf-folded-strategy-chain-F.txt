@@ -1,0 +1,3 @@
+example;A 100
+example;A;B 60
+example;A;B;C 30

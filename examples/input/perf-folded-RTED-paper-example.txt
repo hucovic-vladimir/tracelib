@@ -1,7 +1,3 @@
-example;A 50
-example;A;B 25
-example;A;C 5
-example;A;C;D 50
-example;A;C;E 20
-example;A;C;G 5
-example;A;C;E;F 5
+example;3 50
+example;3;1 25
+example;3;2 5

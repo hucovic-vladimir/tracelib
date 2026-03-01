@@ -1,0 +1,6 @@
+example;T 220
+example;T;L 5
+example;T;R 180
+example;T;R;R1 140
+example;T;R;R1;R2 100
+example;T;R;R1;R2;R3 70
