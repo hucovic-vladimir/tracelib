@@ -17,7 +17,7 @@ target_sources(example PRIVATE
 target_link_libraries(example PUBLIC tracelib PRIVATE
         Boost::serialization
         nlohmann_json::nlohmann_json
-        zstd
+        zstd::libzstd_shared
 )
 
 # Add strategy example target

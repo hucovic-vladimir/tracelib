@@ -1,3 +1,12 @@
-example;3 50
-example;3;1 25
-example;3;2 5
+example;A 50
+example;A;B 50
+example;A;B;D 50
+example;A;B;D;H 50
+example;A;B;E 50
+example;A;C 50
+example;A;C;F 50
+example;A;C;F;I 50
+example;A;C;F;J 50
+example;A;C 50
+example;A;C;K 50
+example;A;C;L 50
