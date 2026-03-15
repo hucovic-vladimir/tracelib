@@ -771,7 +771,6 @@ template<class NodeData>
 void CCTree<NodeData>::assignPostOrderIds() {
 	unsigned i = 0;
 	for(auto it = this->postOrderBegin(); it != this->postOrderEnd(); ++it) {
-		std::cerr << "Assigning ID " << i << " to " << it->toString() << std::endl;
 		it->postOrderId = i++;
 	}
 }

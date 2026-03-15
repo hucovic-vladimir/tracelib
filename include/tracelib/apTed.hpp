@@ -17,6 +17,53 @@ struct TreeEditDistance {
 	std::vector<EditOperation<NodeData>> editOperations{};
 };
 
+template<class NodeData>
+struct SubtreeEditOperation {
+	enum Type {
+		REMOVE_NODE,
+		INSERT_NODE,
+		UPDATE_NODE,
+		MATCH_NODE,
+		REMOVE_SUBTREE,
+		INSERT_SUBTREE
+	};
+
+	Type type;
+	CCTNode<NodeData>* arg1 = nullptr;
+	CCTNode<NodeData>* arg2 = nullptr;
+
+	std::string toString() const {
+		std::stringstream sstream;
+		switch(type) {
+			case REMOVE_NODE:
+				sstream << "<Operation Remove: " << arg1->functionName << ">";
+				break;
+			case INSERT_NODE:
+				sstream << "<Operation Insert: " << arg2->functionName << ">";
+				break;
+			case UPDATE_NODE:
+				sstream << "<Operation Update: " << arg1->functionName << "(" << arg1->postOrderId << ")"  <<  " to " << arg2->functionName << ">" << "(" << arg2->postOrderId << ")" ;;
+				break;
+			case MATCH_NODE:
+				sstream << "<Operation Match: " << arg1->functionName << "(" << arg1->postOrderId << ")"  <<  " to " << arg2->functionName << ">" << "(" << arg2->postOrderId << ")" ;
+				break;
+			case REMOVE_SUBTREE:
+				sstream << "<Operation RemoveSubtree: " << arg1->functionName << ">";
+				break;
+			case INSERT_SUBTREE:
+				sstream << "<Operation InsertSubtree: " << arg2->functionName << ">";
+				break;
+		}
+		return sstream.str();
+	}
+};
+
+template<class NodeData>
+std::ostream& operator<<(std::ostream& os, const SubtreeEditOperation<NodeData>& op) {
+	os << op.toString();
+	return os;
+}
+
 enum class Side { 
 	IN_F,
 	IN_G
@@ -651,8 +698,9 @@ unsigned costDelete() {
 	return 1;
 }
 
-unsigned costMatch() {
-	return 0;
+template <class NodeData>
+unsigned costMatch(CCTNode<NodeData>& left, CCTNode<NodeData>& right) {
+	return left.functionName == right.functionName ? 0 : 1;
 }
 
 template <class NodeData>
@@ -744,14 +792,13 @@ struct EnumeratedSubforest {
 	std::vector<CCTNode<NodeData>*> forestRoots{};
 	// Leftmost tree root in this subforest state.
 	CCTNode<NodeData>* leftTreeRoot = nullptr;
-	// Index of the state that remains after removing L_{state}.
-	std::size_t removeLeftTreeStateIndex = 0;
+	// Index of the state that remains after deleting the leftmost root and promoting its children.
+	std::size_t deleteLeftRootStateIndex = 0;
+	// Index of the state that remains after consuming the whole leftmost tree.
+	std::size_t removeWholeTreeStateIndex = 0;
 	// delta(state, empty)
 	unsigned long deleteToEmptyCost = 0;
-	// True if this state is a single tree.
 	bool isTree = false;
-	// Optional index of state^\circ (state without root), within the same sequence.
-	std::optional<std::size_t> withoutRootStateIndex = std::nullopt;
 };
 
 
@@ -779,6 +826,71 @@ void collectSubtreeRightPreOrderNodes(CCTNode<NodeData>& root, std::deque<CCTNod
 	for(auto* child : reversedChildren) {
 		collectSubtreeRightPreOrderNodes(*child, out);
 	}
+}
+
+template <class NodeData>
+std::vector<SubtreeEditOperation<NodeData>> compressEditScript(
+	const std::vector<EditOperation<NodeData>>& operations
+) {
+	std::vector<SubtreeEditOperation<NodeData>> compressed{};
+
+	for(std::size_t index = 0; index < operations.size(); ) {
+		const auto& operation = operations[index];
+
+		if(operation.type == EditOperation<NodeData>::REMOVE && operation.arg1 != nullptr) {
+			std::vector<CCTNode<NodeData>*> subtreeNodes{};
+			collectSubtreePostOrderNodes(*operation.arg1, subtreeNodes);
+
+			bool matchesWholeSubtree = index + subtreeNodes.size() <= operations.size();
+			for(std::size_t offset = 0; matchesWholeSubtree && offset < subtreeNodes.size(); ++offset) {
+				matchesWholeSubtree =
+					operations[index + offset].type == EditOperation<NodeData>::REMOVE &&
+					operations[index + offset].arg1 == subtreeNodes[offset];
+			}
+
+			if(matchesWholeSubtree) {
+				compressed.push_back({SubtreeEditOperation<NodeData>::REMOVE_SUBTREE, operation.arg1, nullptr});
+				index += subtreeNodes.size();
+				continue;
+			}
+
+			compressed.push_back({SubtreeEditOperation<NodeData>::REMOVE_NODE, operation.arg1, nullptr});
+			++index;
+			continue;
+		}
+
+		if(operation.type == EditOperation<NodeData>::INSERT && operation.arg2 != nullptr) {
+			std::deque<CCTNode<NodeData>*> subtreeNodes{};
+			collectSubtreePreOrderNodes(*operation.arg2, subtreeNodes);
+
+			bool matchesWholeSubtree = index + subtreeNodes.size() <= operations.size();
+			for(std::size_t offset = 0; matchesWholeSubtree && offset < subtreeNodes.size(); ++offset) {
+				matchesWholeSubtree =
+					operations[index + offset].type == EditOperation<NodeData>::INSERT &&
+					operations[index + offset].arg2 == subtreeNodes[offset];
+			}
+
+			if(matchesWholeSubtree) {
+				compressed.push_back({SubtreeEditOperation<NodeData>::INSERT_SUBTREE, nullptr, operation.arg2});
+				index += subtreeNodes.size();
+				continue;
+			}
+
+			compressed.push_back({SubtreeEditOperation<NodeData>::INSERT_NODE, nullptr, operation.arg2});
+			++index;
+			continue;
+		}
+
+		if(operation.type == EditOperation<NodeData>::UPDATE) {
+			compressed.push_back({SubtreeEditOperation<NodeData>::UPDATE_NODE, operation.arg1, operation.arg2});
+		}
+		else {
+			compressed.push_back({SubtreeEditOperation<NodeData>::MATCH_NODE, operation.arg1, operation.arg2});
+		}
+		++index;
+	}
+
+	return compressed;
 }
 
 template <class NodeData>
@@ -890,29 +1002,539 @@ std::vector<std::vector<CCTNode<NodeData>*>> LeftSubforestEnum(
 }
 
 template <class NodeData>
-using DeltaVwMemo = std::unordered_map<CCTNode<NodeData>*, TreeEditDistance<NodeData>>;
+CCTNode<NodeData>* getOwningTreeRoot(CCTNode<NodeData>& node) {
+	CCTNode<NodeData>* root = &node;
+	while(root->parent != nullptr) {
+		root = root->parent;
+	}
+	return root;
+}
 
 template <class NodeData>
-struct TreePairKey {
-	CCTNode<NodeData>* left = nullptr;
-	CCTNode<NodeData>* right = nullptr;
+std::size_t getOwningTreeNodeCount(CCTNode<NodeData>& node) {
+	return static_cast<std::size_t>(getOwningTreeRoot(node)->postOrderId) + 1;
+}
 
-	bool operator==(const TreePairKey& other) const {
-		return left == other.left && right == other.right;
+template <class NodeData>
+struct BoundaryPathIndexer {
+	CCTNode<NodeData>* treeRoot = nullptr;
+	int currentNode = -1;
+	std::vector<CCTNode<NodeData>*> preL_to_node{};
+	std::unordered_map<CCTNode<NodeData>*, int> preLByNode{};
+	std::vector<int> sizes{};
+	std::vector<int> parents{};
+	std::vector<std::vector<int>> children{};
+	std::vector<int> preL_to_lld{};
+	std::vector<int> preL_to_rld{};
+	std::vector<int> preL_to_postL{};
+	std::vector<int> postL_to_preL{};
+	std::vector<int> postL_to_lld{};
+	std::vector<int> preL_to_postR{};
+	std::vector<int> postR_to_preL{};
+	std::vector<int> postR_to_rld{};
+
+	BoundaryPathIndexer() = default;
+
+	explicit BoundaryPathIndexer(CCTNode<NodeData>& subtreeRoot) {
+		reset(subtreeRoot);
+	}
+
+	void reset(CCTNode<NodeData>& subtreeRoot) {
+		treeRoot = getOwningTreeRoot(subtreeRoot);
+		preL_to_node.clear();
+		preLByNode.clear();
+		sizes.clear();
+		parents.clear();
+		children.clear();
+		preL_to_lld.clear();
+		preL_to_rld.clear();
+		preL_to_postL.clear();
+		postL_to_preL.clear();
+		postL_to_lld.clear();
+		preL_to_postR.clear();
+		postR_to_preL.clear();
+		postR_to_rld.clear();
+
+		assignPreL(*treeRoot, -1);
+
+		preL_to_postL.assign(preL_to_node.size(), -1);
+		postL_to_preL.assign(preL_to_node.size(), -1);
+		postL_to_lld.assign(preL_to_node.size(), -1);
+		preL_to_postR.assign(preL_to_node.size(), -1);
+		postR_to_preL.assign(preL_to_node.size(), -1);
+		postR_to_rld.assign(preL_to_node.size(), -1);
+
+		int nextPostL = 0;
+		assignPostL(*treeRoot, nextPostL);
+		int nextPostR = 0;
+		assignPostR(*treeRoot, nextPostR);
+
+		currentNode = preLByNode.at(&subtreeRoot);
+	}
+
+	int getCurrentNode() const {
+		return currentNode;
+	}
+
+	void setCurrentNode(CCTNode<NodeData>& subtreeRoot) {
+		currentNode = preLByNode.at(&subtreeRoot);
+	}
+
+	bool isLeaf(int preL) const {
+		return children.at(preL).empty();
+	}
+
+	int getSize() const {
+		return static_cast<int>(preL_to_node.size());
+	}
+
+private:
+	int assignPreL(CCTNode<NodeData>& node, int parentPreL) {
+		int preL = static_cast<int>(preL_to_node.size());
+		preL_to_node.push_back(&node);
+		preLByNode[&node] = preL;
+		sizes.push_back(1);
+		parents.push_back(parentPreL);
+		children.emplace_back();
+		preL_to_lld.push_back(preL);
+		preL_to_rld.push_back(preL);
+
+		for(auto* child : node.children) {
+			int childPreL = assignPreL(*child, preL);
+			children[preL].push_back(childPreL);
+			sizes[preL] += sizes[childPreL];
+		}
+
+		if(!children[preL].empty()) {
+			preL_to_lld[preL] = preL_to_lld[children[preL].front()];
+			preL_to_rld[preL] = preL_to_rld[children[preL].back()];
+		}
+		return preL;
+	}
+
+	void assignPostL(CCTNode<NodeData>& node, int& nextPostL) {
+		for(auto* child : node.children) {
+			assignPostL(*child, nextPostL);
+		}
+
+		int preL = preLByNode.at(&node);
+		preL_to_postL[preL] = nextPostL;
+		postL_to_preL[nextPostL] = preL;
+		postL_to_lld[nextPostL] = preL_to_postL[preL_to_lld[preL]];
+		++nextPostL;
+	}
+
+	void assignPostR(CCTNode<NodeData>& node, int& nextPostR) {
+		for(auto it = node.children.rbegin(); it != node.children.rend(); ++it) {
+			assignPostR(**it, nextPostR);
+		}
+
+		int preL = preLByNode.at(&node);
+		preL_to_postR[preL] = nextPostR;
+		postR_to_preL[nextPostR] = preL;
+		postR_to_rld[nextPostR] = preL_to_postR[preL_to_rld[preL]];
+		++nextPostR;
 	}
 };
 
 template <class NodeData>
-struct TreePairKeyHash {
-	std::size_t operator()(const TreePairKey<NodeData>& key) const {
-		std::size_t leftHash = std::hash<CCTNode<NodeData>*>{}(key.left);
-		std::size_t rightHash = std::hash<CCTNode<NodeData>*>{}(key.right);
-		return leftHash ^ (rightHash << 1U);
+unsigned long getBoundaryDeltaValue(
+	const BoundaryPathIndexer<NodeData>& leftIndexer,
+	int leftPreL,
+	const BoundaryPathIndexer<NodeData>& rightIndexer,
+	int rightPreL,
+	const DPTable<NodeData>& delta
+) {
+	if(leftIndexer.sizes[leftPreL] == 1 && rightIndexer.sizes[rightPreL] == 1) {
+		return 0;
 	}
+	if(leftIndexer.sizes[leftPreL] == 1) {
+		return static_cast<unsigned long>(rightIndexer.sizes[rightPreL] - 1);
+	}
+	if(rightIndexer.sizes[rightPreL] == 1) {
+		return static_cast<unsigned long>(leftIndexer.sizes[leftPreL] - 1);
+	}
+
+	CCTNode<NodeData>* leftNode = leftIndexer.preL_to_node[leftPreL];
+	CCTNode<NodeData>* rightNode = rightIndexer.preL_to_node[rightPreL];
+	if(!delta.hasRow(*leftNode) || !delta.hasColumn(*rightNode)) {
+		throw std::out_of_range("Boundary-path delta table is not bound for a subtree pair.");
+	}
+	return delta.at(*leftNode, *rightNode);
+}
+
+template <class NodeData>
+int computeKeyRoots(
+	const BoundaryPathIndexer<NodeData>& indexer,
+	int subtreeRootNode,
+	int pathID,
+	std::vector<int>& keyRoots,
+	int index
+) {
+	keyRoots[index++] = subtreeRootNode;
+	int pathNode = pathID;
+	while(pathNode > subtreeRootNode) {
+		int parent = indexer.parents[pathNode];
+		for(int child : indexer.children[parent]) {
+			if(child != pathNode) {
+				index = computeKeyRoots(indexer, child, indexer.preL_to_lld[child], keyRoots, index);
+			}
+		}
+		pathNode = parent;
+	}
+	return index;
+}
+
+template <class NodeData>
+int computeRevKeyRoots(
+	const BoundaryPathIndexer<NodeData>& indexer,
+	int subtreeRootNode,
+	int pathID,
+	std::vector<int>& revKeyRoots,
+	int index
+) {
+	revKeyRoots[index++] = subtreeRootNode;
+	int pathNode = pathID;
+	while(pathNode > subtreeRootNode) {
+		int parent = indexer.parents[pathNode];
+		for(int child : indexer.children[parent]) {
+			if(child != pathNode) {
+				index = computeRevKeyRoots(indexer, child, indexer.preL_to_rld[child], revKeyRoots, index);
+			}
+		}
+		pathNode = parent;
+	}
+	return index;
+}
+
+template <class NodeData>
+void treeEditDistLeft(
+	const BoundaryPathIndexer<NodeData>& leftIndexer,
+	const BoundaryPathIndexer<NodeData>& rightIndexer,
+	int leftSubtree,
+	int rightSubtree,
+	std::vector<std::vector<unsigned long>>& forestdist,
+	DPTable<NodeData>& delta
+) {
+	int i = leftIndexer.preL_to_postL[leftSubtree];
+	int j = rightIndexer.preL_to_postL[rightSubtree];
+	int ioff = leftIndexer.postL_to_lld[i] - 1;
+	int joff = rightIndexer.postL_to_lld[j] - 1;
+
+	forestdist[0][0] = 0;
+	for(int i1 = 1; i1 <= i - ioff; ++i1) {
+		forestdist[i1][0] = forestdist[i1 - 1][0] + costDelete();
+	}
+	for(int j1 = 1; j1 <= j - joff; ++j1) {
+		forestdist[0][j1] = forestdist[0][j1 - 1] + costInsert();
+	}
+
+	for(int i1 = 1; i1 <= i - ioff; ++i1) {
+		for(int j1 = 1; j1 <= j - joff; ++j1) {
+			int leftPreL = leftIndexer.postL_to_preL[i1 + ioff];
+			int rightPreL = rightIndexer.postL_to_preL[j1 + joff];
+			CCTNode<NodeData>* leftNode = leftIndexer.preL_to_node[leftPreL];
+			CCTNode<NodeData>* rightNode = rightIndexer.preL_to_node[rightPreL];
+
+			unsigned long renameCost = costMatch(*leftNode, *rightNode);
+			unsigned long deleteCandidate = forestdist[i1 - 1][j1] + costDelete();
+			unsigned long insertCandidate = forestdist[i1][j1 - 1] + costInsert();
+			unsigned long matchCandidate = 0;
+
+			bool currentForestsAreSubtrees =
+				leftIndexer.postL_to_lld[i1 + ioff] == leftIndexer.postL_to_lld[i] &&
+				rightIndexer.postL_to_lld[j1 + joff] == rightIndexer.postL_to_lld[j];
+			if(currentForestsAreSubtrees) {
+				matchCandidate = forestdist[i1 - 1][j1 - 1] + renameCost;
+				if(delta.hasRow(*leftNode) && delta.hasColumn(*rightNode)) {
+					delta.at(*leftNode, *rightNode) = forestdist[i1 - 1][j1 - 1];
+				}
+			}
+			else {
+				matchCandidate =
+					forestdist[leftIndexer.postL_to_lld[i1 + ioff] - 1 - ioff][rightIndexer.postL_to_lld[j1 + joff] - 1 - joff] +
+					getBoundaryDeltaValue(leftIndexer, leftPreL, rightIndexer, rightPreL, delta) +
+					renameCost;
+			}
+
+			forestdist[i1][j1] = std::min({deleteCandidate, insertCandidate, matchCandidate});
+		}
+	}
+}
+
+template <class NodeData>
+void treeEditDistRight(
+	const BoundaryPathIndexer<NodeData>& leftIndexer,
+	const BoundaryPathIndexer<NodeData>& rightIndexer,
+	int leftSubtree,
+	int rightSubtree,
+	std::vector<std::vector<unsigned long>>& forestdist,
+	DPTable<NodeData>& delta
+) {
+	int i = leftIndexer.preL_to_postR[leftSubtree];
+	int j = rightIndexer.preL_to_postR[rightSubtree];
+	int ioff = leftIndexer.postR_to_rld[i] - 1;
+	int joff = rightIndexer.postR_to_rld[j] - 1;
+
+	forestdist[0][0] = 0;
+	for(int i1 = 1; i1 <= i - ioff; ++i1) {
+		forestdist[i1][0] = forestdist[i1 - 1][0] + costDelete();
+	}
+	for(int j1 = 1; j1 <= j - joff; ++j1) {
+		forestdist[0][j1] = forestdist[0][j1 - 1] + costInsert();
+	}
+
+	for(int i1 = 1; i1 <= i - ioff; ++i1) {
+		for(int j1 = 1; j1 <= j - joff; ++j1) {
+			int leftPreL = leftIndexer.postR_to_preL[i1 + ioff];
+			int rightPreL = rightIndexer.postR_to_preL[j1 + joff];
+			CCTNode<NodeData>* leftNode = leftIndexer.preL_to_node[leftPreL];
+			CCTNode<NodeData>* rightNode = rightIndexer.preL_to_node[rightPreL];
+
+			unsigned long renameCost = costMatch(*leftNode, *rightNode);
+			unsigned long deleteCandidate = forestdist[i1 - 1][j1] + costDelete();
+			unsigned long insertCandidate = forestdist[i1][j1 - 1] + costInsert();
+			unsigned long matchCandidate = 0;
+
+			bool currentForestsAreSubtrees =
+				leftIndexer.postR_to_rld[i1 + ioff] == leftIndexer.postR_to_rld[i] &&
+				rightIndexer.postR_to_rld[j1 + joff] == rightIndexer.postR_to_rld[j];
+			if(currentForestsAreSubtrees) {
+				matchCandidate = forestdist[i1 - 1][j1 - 1] + renameCost;
+				if(delta.hasRow(*leftNode) && delta.hasColumn(*rightNode)) {
+					delta.at(*leftNode, *rightNode) = forestdist[i1 - 1][j1 - 1];
+				}
+			}
+			else {
+				matchCandidate =
+					forestdist[leftIndexer.postR_to_rld[i1 + ioff] - 1 - ioff][rightIndexer.postR_to_rld[j1 + joff] - 1 - joff] +
+					getBoundaryDeltaValue(leftIndexer, leftPreL, rightIndexer, rightPreL, delta) +
+					renameCost;
+			}
+
+			forestdist[i1][j1] = std::min({deleteCandidate, insertCandidate, matchCandidate});
+		}
+	}
+}
+
+template <class NodeData>
+unsigned long spfL(
+	CCTNode<NodeData>& leftSubtreeRoot,
+	CCTNode<NodeData>& rightSubtreeRoot,
+	DPTable<NodeData>& delta
+) {
+	BoundaryPathIndexer<NodeData> leftIndexer(leftSubtreeRoot);
+	BoundaryPathIndexer<NodeData> rightIndexer(rightSubtreeRoot);
+	int leftCurrent = leftIndexer.getCurrentNode();
+	int rightCurrent = rightIndexer.getCurrentNode();
+
+	std::vector<int> keyRoots(static_cast<std::size_t>(rightIndexer.sizes[rightCurrent]), -1);
+	int firstKeyRoot = computeKeyRoots(
+		rightIndexer,
+		rightCurrent,
+		rightIndexer.preL_to_lld[rightCurrent],
+		keyRoots,
+		0
+	);
+
+	std::vector<std::vector<unsigned long>> forestdist(
+		static_cast<std::size_t>(leftIndexer.sizes[leftCurrent]) + 1,
+		std::vector<unsigned long>(static_cast<std::size_t>(rightIndexer.sizes[rightCurrent]) + 1, 0)
+	);
+	for(int keyRootIndex = firstKeyRoot - 1; keyRootIndex >= 0; --keyRootIndex) {
+		treeEditDistLeft(leftIndexer, rightIndexer, leftCurrent, keyRoots[keyRootIndex], forestdist, delta);
+	}
+	return forestdist[leftIndexer.sizes[leftCurrent]][rightIndexer.sizes[rightCurrent]];
+}
+
+template <class NodeData>
+unsigned long spfR(
+	CCTNode<NodeData>& leftSubtreeRoot,
+	CCTNode<NodeData>& rightSubtreeRoot,
+	DPTable<NodeData>& delta
+) {
+	BoundaryPathIndexer<NodeData> leftIndexer(leftSubtreeRoot);
+	BoundaryPathIndexer<NodeData> rightIndexer(rightSubtreeRoot);
+	int leftCurrent = leftIndexer.getCurrentNode();
+	int rightCurrent = rightIndexer.getCurrentNode();
+
+	std::vector<int> revKeyRoots(static_cast<std::size_t>(rightIndexer.sizes[rightCurrent]), -1);
+	int firstKeyRoot = computeRevKeyRoots(
+		rightIndexer,
+		rightCurrent,
+		rightIndexer.preL_to_rld[rightCurrent],
+		revKeyRoots,
+		0
+	);
+
+	std::vector<std::vector<unsigned long>> forestdist(
+		static_cast<std::size_t>(leftIndexer.sizes[leftCurrent]) + 1,
+		std::vector<unsigned long>(static_cast<std::size_t>(rightIndexer.sizes[rightCurrent]) + 1, 0)
+	);
+	for(int keyRootIndex = firstKeyRoot - 1; keyRootIndex >= 0; --keyRootIndex) {
+		treeEditDistRight(leftIndexer, rightIndexer, leftCurrent, revKeyRoots[keyRootIndex], forestdist, delta);
+	}
+	return forestdist[leftIndexer.sizes[leftCurrent]][rightIndexer.sizes[rightCurrent]];
+}
+
+template <class NodeData>
+class DeltaVwMemo {
+public:
+	DeltaVwMemo() = default;
+
+	explicit DeltaVwMemo(CCTNode<NodeData>& node) {
+		reset(node);
+	}
+
+	void reset(CCTNode<NodeData>& node) {
+		std::size_t nodeCount = getOwningTreeNodeCount(node);
+		values = std::vector<unsigned long>(nodeCount, 0);
+		initialized = std::vector<unsigned char>(nodeCount, 0);
+		nodes = std::vector<CCTNode<NodeData>*>(nodeCount, nullptr);
+	}
+
+	bool contains(CCTNode<NodeData>& node) const {
+		std::size_t index = static_cast<std::size_t>(node.postOrderId);
+		return index < initialized.size() && initialized[index] != 0;
+	}
+
+	unsigned long at(CCTNode<NodeData>& node) const {
+		std::size_t index = static_cast<std::size_t>(node.postOrderId);
+		if(index >= values.size() || initialized[index] == 0) {
+			throw std::out_of_range("DeltaVwMemo entry not initialized for node");
+		}
+		return values[index];
+	}
+
+	unsigned long set(CCTNode<NodeData>& node, unsigned long value) {
+		ensureInitialized(node);
+		std::size_t index = static_cast<std::size_t>(node.postOrderId);
+		values[index] = value;
+		initialized[index] = 1;
+		nodes[index] = &node;
+		return value;
+	}
+
+	template <class Fn>
+	void forEach(Fn&& fn) const {
+		for(std::size_t index = 0; index < initialized.size(); ++index) {
+			if(initialized[index] != 0) {
+				fn(nodes[index], values[index]);
+			}
+		}
+	}
+
+private:
+	void ensureInitialized(CCTNode<NodeData>& node) {
+		if(values.empty()) {
+			reset(node);
+			return;
+		}
+
+		std::size_t nodeCount = getOwningTreeNodeCount(node);
+		if(nodeCount != values.size()) {
+			throw std::logic_error("DeltaVwMemo cannot be reused across different trees.");
+		}
+	}
+
+	std::vector<unsigned long> values{};
+	std::vector<unsigned char> initialized{};
+	std::vector<CCTNode<NodeData>*> nodes{};
 };
 
 template <class NodeData>
-using TreeDistanceMemo = std::unordered_map<TreePairKey<NodeData>, TreeEditDistance<NodeData>, TreePairKeyHash<NodeData>>;
+class TreeDistanceMemo {
+public:
+	TreeDistanceMemo() = default;
+
+	TreeDistanceMemo(CCTNode<NodeData>& leftNode, CCTNode<NodeData>& rightNode) {
+		reset(leftNode, rightNode);
+	}
+
+	void reset(CCTNode<NodeData>& leftNode, CCTNode<NodeData>& rightNode) {
+		rowCount = getOwningTreeNodeCount(leftNode);
+		columnCount = getOwningTreeNodeCount(rightNode);
+		values = std::vector<unsigned long>(rowCount * columnCount, 0);
+		initialized = std::vector<unsigned char>(rowCount * columnCount, 0);
+	}
+
+	bool empty() const {
+		return values.empty();
+	}
+
+	bool contains(CCTNode<NodeData>& leftNode, CCTNode<NodeData>& rightNode) const {
+		std::size_t row = static_cast<std::size_t>(leftNode.postOrderId);
+		std::size_t column = static_cast<std::size_t>(rightNode.postOrderId);
+		return row < rowCount && column < columnCount && initialized[index(row, column)] != 0;
+	}
+
+	unsigned long at(CCTNode<NodeData>& leftNode, CCTNode<NodeData>& rightNode) const {
+		std::size_t row = static_cast<std::size_t>(leftNode.postOrderId);
+		std::size_t column = static_cast<std::size_t>(rightNode.postOrderId);
+		if(row >= rowCount || column >= columnCount || initialized[index(row, column)] == 0) {
+			throw std::out_of_range("TreeDistanceMemo entry not initialized for node pair");
+		}
+		return values[index(row, column)];
+	}
+
+	unsigned long set(
+		CCTNode<NodeData>& leftNode,
+		CCTNode<NodeData>& rightNode,
+		unsigned long value
+	) {
+		ensureInitialized(leftNode, rightNode);
+		std::size_t row = static_cast<std::size_t>(leftNode.postOrderId);
+		std::size_t column = static_cast<std::size_t>(rightNode.postOrderId);
+		std::size_t valueIndex = index(row, column);
+		values[valueIndex] = value;
+		initialized[valueIndex] = 1;
+		return value;
+	}
+
+private:
+	std::size_t index(std::size_t row, std::size_t column) const {
+		return row * columnCount + column;
+	}
+
+	void ensureInitialized(CCTNode<NodeData>& leftNode, CCTNode<NodeData>& rightNode) {
+		if(values.empty()) {
+			reset(leftNode, rightNode);
+			return;
+		}
+
+		std::size_t expectedRows = getOwningTreeNodeCount(leftNode);
+		std::size_t expectedColumns = getOwningTreeNodeCount(rightNode);
+		if(expectedRows != rowCount || expectedColumns != columnCount) {
+			throw std::logic_error("TreeDistanceMemo cannot be reused across different tree pairs.");
+		}
+	}
+
+	std::size_t rowCount = 0;
+	std::size_t columnCount = 0;
+	std::vector<unsigned long> values{};
+	std::vector<unsigned char> initialized{};
+};
+
+enum class ForestDecision : unsigned char {
+	TERMINAL,
+	DELETE_LEFT_ROOT,
+	INSERT_LEFT_ROOT,
+	MATCH_WHOLE_TREE
+};
+
+inline ForestDecision chooseForestDecision(
+	unsigned long deleteCandidate,
+	unsigned long insertCandidate,
+	unsigned long matchCandidate
+) {
+	if(deleteCandidate <= insertCandidate && deleteCandidate <= matchCandidate) {
+		return ForestDecision::DELETE_LEFT_ROOT;
+	}
+	if(insertCandidate <= matchCandidate) {
+		return ForestDecision::INSERT_LEFT_ROOT;
+	}
+	return ForestDecision::MATCH_WHOLE_TREE;
+}
 
 template <class NodeData>
 std::vector<CCTNode<NodeData>*> removeWholeLeftTree(
@@ -956,23 +1578,43 @@ std::vector<EnumeratedSubforest<NodeData>> enumerateForestStates(
 		state.leftTreeRoot = currentForest.empty() ? nullptr : currentForest.front();
 		state.deleteToEmptyCost = getForestDeleteCost(currentForest, context);
 		state.isTree = currentForest.size() == 1;
-		state.removeLeftTreeStateIndex = localIndex + 1;
+		state.deleteLeftRootStateIndex = localIndex + 1;
 		states.push_back(std::move(state));
 
 		if(currentForest.empty()) {
-			states.back().removeLeftTreeStateIndex = states.size() - 1;
+			states.back().deleteLeftRootStateIndex = states.size() - 1;
 			break;
 		}
 
-		currentForest = removeWholeLeftTree(currentForest);
+		currentForest = deleteLeftmostTree(currentForest);
 		++localIndex;
+	}
+
+	for(auto& state : states) {
+		if(state.forestRoots.empty()) {
+			state.removeWholeTreeStateIndex = state.deleteLeftRootStateIndex;
+			continue;
+		}
+
+		auto remainingForest = removeWholeLeftTree(state.forestRoots);
+		auto remainingState = std::find_if(
+			states.begin(),
+			states.end(),
+			[&remainingForest](const EnumeratedSubforest<NodeData>& candidate) {
+				return candidate.forestRoots == remainingForest;
+			}
+		);
+		if(remainingState == states.end()) {
+			throw std::logic_error("Failed to enumerate forest state after consuming the whole leftmost tree.");
+		}
+		state.removeWholeTreeStateIndex = static_cast<std::size_t>(std::distance(states.begin(), remainingState));
 	}
 
 	return states;
 }
 
 template <class NodeData>
-TreeEditDistance<NodeData> computeTreeDistance(
+unsigned long computeTreeDistanceCost(
 	CCTNode<NodeData>& leftRoot,
 	CCTNode<NodeData>& rightRoot,
 	AptedCacheContext<NodeData>& context,
@@ -980,7 +1622,81 @@ TreeEditDistance<NodeData> computeTreeDistance(
 );
 
 template <class NodeData>
-TreeEditDistance<NodeData> computeForestDistance(
+void appendTreeEditScript(
+	CCTNode<NodeData>& leftRoot,
+	CCTNode<NodeData>& rightRoot,
+	AptedCacheContext<NodeData>& context,
+	TreeDistanceMemo<NodeData>& treeDistanceMemo,
+	std::vector<EditOperation<NodeData>>& operations
+);
+
+template <class NodeData>
+void appendForestEditScript(
+	std::size_t row,
+	std::size_t col,
+	const std::vector<EnumeratedSubforest<NodeData>>& leftStates,
+	const std::vector<EnumeratedSubforest<NodeData>>& rightStates,
+	const std::vector<std::vector<ForestDecision>>& decisions,
+	AptedCacheContext<NodeData>& context,
+	TreeDistanceMemo<NodeData>& treeDistanceMemo,
+	std::vector<EditOperation<NodeData>>& operations
+) {
+	const ForestDecision decision = decisions[row][col];
+	if(decision == ForestDecision::TERMINAL) {
+		return;
+	}
+
+	if(decision == ForestDecision::DELETE_LEFT_ROOT) {
+		appendForestEditScript(
+			leftStates[row].deleteLeftRootStateIndex,
+			col,
+			leftStates,
+			rightStates,
+			decisions,
+			context,
+			treeDistanceMemo,
+			operations
+		);
+		operations.emplace_back(EditOperation<NodeData>::REMOVE, leftStates[row].leftTreeRoot);
+		return;
+	}
+
+	if(decision == ForestDecision::INSERT_LEFT_ROOT) {
+		appendForestEditScript(
+			row,
+			rightStates[col].deleteLeftRootStateIndex,
+			leftStates,
+			rightStates,
+			decisions,
+			context,
+			treeDistanceMemo,
+			operations
+		);
+		operations.emplace_back(EditOperation<NodeData>::INSERT, nullptr, rightStates[col].leftTreeRoot);
+		return;
+	}
+
+	appendTreeEditScript(
+		*leftStates[row].leftTreeRoot,
+		*rightStates[col].leftTreeRoot,
+		context,
+		treeDistanceMemo,
+		operations
+	);
+	appendForestEditScript(
+		leftStates[row].removeWholeTreeStateIndex,
+		rightStates[col].removeWholeTreeStateIndex,
+		leftStates,
+		rightStates,
+		decisions,
+		context,
+		treeDistanceMemo,
+		operations
+	);
+}
+
+template <class NodeData>
+unsigned long computeForestDistanceCost(
 	const std::vector<CCTNode<NodeData>*>& leftForest,
 	const std::vector<CCTNode<NodeData>*>& rightForest,
 	AptedCacheContext<NodeData>& context,
@@ -990,29 +1706,16 @@ TreeEditDistance<NodeData> computeForestDistance(
 	auto leftStates = enumerateForestStates(leftForest, context, 1);
 	auto rightStates = enumerateForestStates(rightForest, context, 2);
 	DPTable<NodeData> localTable(leftStates.size(), rightStates.size(), 0);
-	std::vector<std::vector<TreeEditDistance<NodeData>>> scriptTable(
-		leftStates.size(),
-		std::vector<TreeEditDistance<NodeData>>(rightStates.size())
-	);
 
 	localTable.at(leftStates.size() - 1, rightStates.size() - 1) = 0;
-	scriptTable.back().back() = TreeEditDistance<NodeData>{};
 
 	for(std::size_t row = leftStates.size() - 1; row-- > 0; ) {
-		CCTNode<NodeData>* leftRoot = leftStates[row].leftTreeRoot;
-		scriptTable[row][rightStates.size() - 1] = combineEditScripts(
-			deleteWholeTreeScript(*leftRoot),
-			scriptTable[leftStates[row].removeLeftTreeStateIndex][rightStates.size() - 1]
-		);
-		localTable.at(row, rightStates.size() - 1) = scriptTable[row][rightStates.size() - 1].distance;
+		localTable.at(row, rightStates.size() - 1) =
+			localTable.at(leftStates[row].deleteLeftRootStateIndex, rightStates.size() - 1) + costDelete();
 	}
 	for(std::size_t col = rightStates.size() - 1; col-- > 0; ) {
-		CCTNode<NodeData>* rightRoot = rightStates[col].leftTreeRoot;
-		scriptTable[leftStates.size() - 1][col] = combineEditScripts(
-			insertWholeTreeScript(*rightRoot),
-			scriptTable[leftStates.size() - 1][rightStates[col].removeLeftTreeStateIndex]
-		);
-		localTable.at(leftStates.size() - 1, col) = scriptTable[leftStates.size() - 1][col].distance;
+		localTable.at(leftStates.size() - 1, col) =
+			localTable.at(leftStates.size() - 1, rightStates[col].deleteLeftRootStateIndex) + costInsert();
 	}
 
 	for(std::size_t row = leftStates.size() - 1; row-- > 0; ) {
@@ -1020,60 +1723,162 @@ TreeEditDistance<NodeData> computeForestDistance(
 			CCTNode<NodeData>* leftRoot = leftStates[row].leftTreeRoot;
 			CCTNode<NodeData>* rightRoot = rightStates[col].leftTreeRoot;
 
-			TreeEditDistance<NodeData> deleteCandidate = combineEditScripts(
-				deleteWholeTreeScript(*leftRoot),
-				scriptTable[leftStates[row].removeLeftTreeStateIndex][col]
-			);
-			TreeEditDistance<NodeData> insertCandidate = combineEditScripts(
-				insertWholeTreeScript(*rightRoot),
-				scriptTable[row][rightStates[col].removeLeftTreeStateIndex]
-			);
-			TreeEditDistance<NodeData> matchCandidate = combineEditScripts(
-				computeTreeDistance(*leftRoot, *rightRoot, context, treeDistanceMemo),
-				scriptTable[leftStates[row].removeLeftTreeStateIndex][rightStates[col].removeLeftTreeStateIndex]
-			);
+			const unsigned long deleteCandidate =
+				localTable.at(leftStates[row].deleteLeftRootStateIndex, col) + costDelete();
+			const unsigned long insertCandidate =
+				localTable.at(row, rightStates[col].deleteLeftRootStateIndex) + costInsert();
+			const unsigned long matchCandidate =
+				computeTreeDistanceCost(*leftRoot, *rightRoot, context, treeDistanceMemo) +
+				localTable.at(leftStates[row].removeWholeTreeStateIndex, rightStates[col].removeWholeTreeStateIndex);
 
-			scriptTable[row][col] = minEditScript(deleteCandidate, insertCandidate, matchCandidate);
-			localTable.at(row, col) = scriptTable[row][col].distance;
+			switch(chooseForestDecision(deleteCandidate, insertCandidate, matchCandidate)) {
+				case ForestDecision::DELETE_LEFT_ROOT:
+					localTable.at(row, col) = deleteCandidate;
+					break;
+				case ForestDecision::INSERT_LEFT_ROOT:
+					localTable.at(row, col) = insertCandidate;
+					break;
+				case ForestDecision::MATCH_WHOLE_TREE:
+					localTable.at(row, col) = matchCandidate;
+					break;
+				case ForestDecision::TERMINAL:
+					break;
+			}
 		}
 	}
 
+	unsigned long distance = localTable.at(0, 0);
 	if(outputTable != nullptr) {
 		*outputTable = std::move(localTable);
-		return scriptTable[0][0];
 	}
-
-	return scriptTable[0][0];
+	return distance;
 }
 
 template <class NodeData>
-TreeEditDistance<NodeData> computeTreeDistance(
+void reconstructForestEditScript(
+	const std::vector<CCTNode<NodeData>*>& leftForest,
+	const std::vector<CCTNode<NodeData>*>& rightForest,
+	AptedCacheContext<NodeData>& context,
+	TreeDistanceMemo<NodeData>& treeDistanceMemo,
+	std::vector<EditOperation<NodeData>>& operations
+) {
+	auto leftStates = enumerateForestStates(leftForest, context, 1);
+	auto rightStates = enumerateForestStates(rightForest, context, 2);
+	DPTable<NodeData> localTable(leftStates.size(), rightStates.size(), 0);
+	std::vector<std::vector<ForestDecision>> decisions(
+		leftStates.size(),
+		std::vector<ForestDecision>(rightStates.size(), ForestDecision::TERMINAL)
+	);
+
+	localTable.at(leftStates.size() - 1, rightStates.size() - 1) = 0;
+	decisions.back().back() = ForestDecision::TERMINAL;
+
+	for(std::size_t row = leftStates.size() - 1; row-- > 0; ) {
+		localTable.at(row, rightStates.size() - 1) =
+			localTable.at(leftStates[row].deleteLeftRootStateIndex, rightStates.size() - 1) + costDelete();
+		decisions[row][rightStates.size() - 1] = ForestDecision::DELETE_LEFT_ROOT;
+	}
+	for(std::size_t col = rightStates.size() - 1; col-- > 0; ) {
+		localTable.at(leftStates.size() - 1, col) =
+			localTable.at(leftStates.size() - 1, rightStates[col].deleteLeftRootStateIndex) + costInsert();
+		decisions[leftStates.size() - 1][col] = ForestDecision::INSERT_LEFT_ROOT;
+	}
+
+	for(std::size_t row = leftStates.size() - 1; row-- > 0; ) {
+		for(std::size_t col = rightStates.size() - 1; col-- > 0; ) {
+			CCTNode<NodeData>* leftRoot = leftStates[row].leftTreeRoot;
+			CCTNode<NodeData>* rightRoot = rightStates[col].leftTreeRoot;
+
+			const unsigned long deleteCandidate =
+				localTable.at(leftStates[row].deleteLeftRootStateIndex, col) + costDelete();
+			const unsigned long insertCandidate =
+				localTable.at(row, rightStates[col].deleteLeftRootStateIndex) + costInsert();
+			const unsigned long matchCandidate =
+				computeTreeDistanceCost(*leftRoot, *rightRoot, context, treeDistanceMemo) +
+				localTable.at(leftStates[row].removeWholeTreeStateIndex, rightStates[col].removeWholeTreeStateIndex);
+
+			ForestDecision decision = chooseForestDecision(deleteCandidate, insertCandidate, matchCandidate);
+			decisions[row][col] = decision;
+			switch(decision) {
+				case ForestDecision::DELETE_LEFT_ROOT:
+					localTable.at(row, col) = deleteCandidate;
+					break;
+				case ForestDecision::INSERT_LEFT_ROOT:
+					localTable.at(row, col) = insertCandidate;
+					break;
+				case ForestDecision::MATCH_WHOLE_TREE:
+					localTable.at(row, col) = matchCandidate;
+					break;
+				case ForestDecision::TERMINAL:
+					break;
+			}
+		}
+	}
+
+	appendForestEditScript(
+		0,
+		0,
+		leftStates,
+		rightStates,
+		decisions,
+		context,
+		treeDistanceMemo,
+		operations
+	);
+}
+
+template <class NodeData>
+TreeEditDistance<NodeData> computeForestDistance(
+	const std::vector<CCTNode<NodeData>*>& leftForest,
+	const std::vector<CCTNode<NodeData>*>& rightForest,
+	AptedCacheContext<NodeData>& context,
+	TreeDistanceMemo<NodeData>& treeDistanceMemo,
+	DPTable<NodeData>* outputTable = nullptr
+) {
+	TreeEditDistance<NodeData> result{};
+	result.distance = computeForestDistanceCost(leftForest, rightForest, context, treeDistanceMemo, outputTable);
+	result.editOperations.reserve(
+		getForestDeleteCost(leftForest, context) + getForestDeleteCost(rightForest, context)
+	);
+	reconstructForestEditScript(leftForest, rightForest, context, treeDistanceMemo, result.editOperations);
+	return result;
+}
+
+template <class NodeData>
+unsigned long computeTreeDistanceCost(
 	CCTNode<NodeData>& leftRoot,
 	CCTNode<NodeData>& rightRoot,
 	AptedCacheContext<NodeData>& context,
 	TreeDistanceMemo<NodeData>& treeDistanceMemo
 ) {
-	TreePairKey<NodeData> key{&leftRoot, &rightRoot};
-	auto cached = treeDistanceMemo.find(key);
-	if(cached != treeDistanceMemo.end()) {
-		return cached->second;
+	if(treeDistanceMemo.contains(leftRoot, rightRoot)) {
+		return treeDistanceMemo.at(leftRoot, rightRoot);
 	}
 
 	std::vector<CCTNode<NodeData>*> leftChildren(leftRoot.children.begin(), leftRoot.children.end());
 	std::vector<CCTNode<NodeData>*> rightChildren(rightRoot.children.begin(), rightRoot.children.end());
-	TreeEditDistance<NodeData> forestDistance = computeForestDistance(leftChildren, rightChildren, context, treeDistanceMemo);
+	unsigned long distance =
+		costMatch(leftRoot, rightRoot) +
+		computeForestDistanceCost(leftChildren, rightChildren, context, treeDistanceMemo);
+
+	return treeDistanceMemo.set(leftRoot, rightRoot, distance);
+}
+
+template <class NodeData>
+void appendTreeEditScript(
+	CCTNode<NodeData>& leftRoot,
+	CCTNode<NodeData>& rightRoot,
+	AptedCacheContext<NodeData>& context,
+	TreeDistanceMemo<NodeData>& treeDistanceMemo,
+	std::vector<EditOperation<NodeData>>& operations
+) {
 	typename EditOperation<NodeData>::Type rootOpType =
 		leftRoot.functionName == rightRoot.functionName ? EditOperation<NodeData>::MATCH : EditOperation<NodeData>::UPDATE;
-	unsigned long rootOpCost = leftRoot.functionName == rightRoot.functionName ? costMatch() : 1UL;
-	TreeEditDistance<NodeData> rootOperation = appendOperation(
-		TreeEditDistance<NodeData>{},
-		EditOperation<NodeData>(rootOpType, &leftRoot, &rightRoot),
-		rootOpCost
-	);
-	TreeEditDistance<NodeData> distance = combineEditScripts(rootOperation, forestDistance);
+	operations.emplace_back(rootOpType, &leftRoot, &rightRoot);
 
-	treeDistanceMemo[key] = distance;
-	return distance;
+	std::vector<CCTNode<NodeData>*> leftChildren(leftRoot.children.begin(), leftRoot.children.end());
+	std::vector<CCTNode<NodeData>*> rightChildren(rightRoot.children.begin(), rightRoot.children.end());
+	reconstructForestEditScript(leftChildren, rightChildren, context, treeDistanceMemo, operations);
 }
 
 template <class NodeData>
@@ -1085,8 +1890,37 @@ TreeEditDistance<NodeData> computePeriod(
 	DPTable<NodeData>& T
 ) {
 	(void)computedDeltaVw;
-	TreeDistanceMemo<NodeData> treeDistanceMemo{};
+	TreeDistanceMemo<NodeData> treeDistanceMemo{vp, G};
 	return computeForestDistance(std::vector<CCTNode<NodeData>*>{&vp}, std::vector<CCTNode<NodeData>*>{&G}, context, treeDistanceMemo, &T);
+}
+
+template <class NodeData>
+unsigned long computeDeltaVwCost(
+	CCTNode<NodeData>& v,
+	CCTNode<NodeData>& rootG,
+	AptedCacheContext<NodeData>& context,
+	DeltaVwMemo<NodeData>& deltaVwMemo,
+	TreeDistanceMemo<NodeData>& treeDistanceMemo,
+	DPTable<NodeData>& T
+) {
+	if(deltaVwMemo.contains(v)) {
+		return deltaVwMemo.at(v);
+	}
+
+	for(auto* u : getTopLightNodes(v, context)) {
+		if(u != nullptr) {
+			computeDeltaVwCost(*u, rootG, context, deltaVwMemo, treeDistanceMemo, T);
+		}
+	}
+
+	unsigned long distance = computeForestDistanceCost(
+		std::vector<CCTNode<NodeData>*>{&v},
+		std::vector<CCTNode<NodeData>*>{&rootG},
+		context,
+		treeDistanceMemo,
+		&T
+	);
+	return deltaVwMemo.set(v, distance);
 }
 
 template <class NodeData>
@@ -1098,20 +1932,20 @@ TreeEditDistance<NodeData> computeDelta_vw(
 	TreeDistanceMemo<NodeData>& treeDistanceMemo,
 	DPTable<NodeData>& T
 ) {
-	auto cached = deltaVwMemo.find(&v);
-	if(cached != deltaVwMemo.end()) {
-		return cached->second;
-	}
-
-	for(auto* u : getTopLightNodes(v, context)) {
-		if(u != nullptr) {
-			computeDelta_vw(*u, rootG, context, deltaVwMemo, treeDistanceMemo, T);
-		}
-	}
-
-	TreeEditDistance<NodeData> distance = computeForestDistance(std::vector<CCTNode<NodeData>*>{&v}, std::vector<CCTNode<NodeData>*>{&rootG}, context, treeDistanceMemo, &T);
-	deltaVwMemo[&v] = distance;
-	return distance;
+	TreeEditDistance<NodeData> result{};
+	result.distance = computeDeltaVwCost(v, rootG, context, deltaVwMemo, treeDistanceMemo, T);
+	result.editOperations.reserve(
+		getForestDeleteCost(std::vector<CCTNode<NodeData>*>{&v}, context) +
+		getForestDeleteCost(std::vector<CCTNode<NodeData>*>{&rootG}, context)
+	);
+	reconstructForestEditScript(
+		std::vector<CCTNode<NodeData>*>{&v},
+		std::vector<CCTNode<NodeData>*>{&rootG},
+		context,
+		treeDistanceMemo,
+		result.editOperations
+	);
+	return result;
 }
 
 template <class NodeData>
@@ -1125,22 +1959,25 @@ void computeDelta_vw(
 	DPTable<NodeData> T{};
 	for(auto* v : topLightNodes) {
 		if(v != nullptr) {
-			computeDelta_vw(*v, rootG, context, deltaVwMemo, treeDistanceMemo, T);
+			if(treeDistanceMemo.empty()) {
+				treeDistanceMemo.reset(*v, rootG);
+			}
+			computeDeltaVwCost(*v, rootG, context, deltaVwMemo, treeDistanceMemo, T);
 		}
 	}
 }
 
 template <class NodeData>
 void computePeriod(CCTNode<NodeData>& vp, CCTNode<NodeData>& G, AptedCacheContext<NodeData>& context) {
-	DeltaVwMemo<NodeData> deltaVwMemo{};
-	TreeDistanceMemo<NodeData> treeDistanceMemo{};
+	DeltaVwMemo<NodeData> deltaVwMemo{vp};
+	TreeDistanceMemo<NodeData> treeDistanceMemo{vp, G};
 	DPTable<NodeData> T{};
 	TreeEditDistance<NodeData> result = computeDelta_vw(vp, G, context, deltaVwMemo, treeDistanceMemo, T);
 
 	std::cerr << "delta_vw memoized values:\n";
-	for(const auto& [node, ted] : deltaVwMemo) {
-		std::cerr << (node != nullptr ? node->toString() : "null") << ": " << ted.distance << "\n";
-	}
+	deltaVwMemo.forEach([&](CCTNode<NodeData>* node, unsigned long distance) {
+		std::cerr << (node != nullptr ? node->toString() : "null") << ": " << distance << "\n";
+	});
 
 	std::cerr << "Minimal edit script:\n";
 	for(const auto& operation : result.editOperations) {
@@ -1149,25 +1986,29 @@ void computePeriod(CCTNode<NodeData>& vp, CCTNode<NodeData>& G, AptedCacheContex
 }
 
 template <class NodeData>
-void runDeltaSinglePath(
+unsigned long runDeltaSinglePath(
 	CCTNode<NodeData>& F,
 	CCTNode<NodeData>& G,
 	PathType gammaType,
 	AptedCacheContext<NodeData>& context,
 	DPTable<NodeData>& dp
 ) {
-	(void)gammaType;
+	// Dispatch to the path-specific single-path function chosen by the optimal strategy.
+	if(gammaType == PathType::LEFT) {
+		return spfL(F, G, dp);
+	}
+	if(gammaType == PathType::RIGHT) {
+		return spfR(F, G, dp);
+	}
+
 	DeltaVwMemo<NodeData> deltaVwMemo{};
 	DPTable<NodeData> periodTable{};
 	TreeEditDistance<NodeData> distance = computePeriod(F, G, context, deltaVwMemo, periodTable);
-
-	if(dp.hasRow(F) && dp.hasColumn(G)) {
-		dp.at(F, G) = distance.distance;
-	}
+	return distance.distance;
 }
 
 template <class NodeData>
-void GTED(
+unsigned long GTEDDistance(
 	CCTNode<NodeData>& F,
 	CCTNode<NodeData>& G,
 	StrategyArrays& S,
@@ -1179,25 +2020,30 @@ void GTED(
 	if(gamma.side == Side::IN_F) {
 		for(auto* subtree : getRelevantSubtrees(gamma.type, F, context)) {
 			if(subtree != nullptr) {
-				GTED(*subtree, G, S, ST, context, D);
+				GTEDDistance(*subtree, G, S, ST, context, D);
 			}
 		}
-
-		if(gamma.type == PathType::LEFT) {
-			runDeltaSinglePath(F, G, PathType::LEFT, context, D);   // Delta^L
-		}
-		else if(gamma.type == PathType::RIGHT) {
-			runDeltaSinglePath(F, G, PathType::RIGHT, context, D);  // Delta^R
-		}
-		else {
-			runDeltaSinglePath(F, G, PathType::INNER, context, D);  // Delta^I
-		}
+		return runDeltaSinglePath(F, G, gamma.type, context, D);
 	}
-	else {
-		// GTED(G,F,S^T,D^T)^T
-		D.transpose();
-		GTED(G, F, ST, S, context, D);
-		D.transpose();
+
+	D.transpose();
+	unsigned long distance = GTEDDistance(G, F, ST, S, context, D);
+	D.transpose();
+	return distance;
+}
+
+template <class NodeData>
+void GTED(
+	CCTNode<NodeData>& F,
+	CCTNode<NodeData>& G,
+	StrategyArrays& S,
+	StrategyArrays& ST,
+	AptedCacheContext<NodeData>& context,
+	DPTable<NodeData>& D
+) {
+	unsigned long distance = GTEDDistance(F, G, S, ST, context, D);
+	if(D.hasRow(F) && D.hasColumn(G)) {
+		D.at(F, G) = distance;
 	}
 }
 
