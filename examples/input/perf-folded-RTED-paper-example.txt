@@ -10,3 +10,5 @@ example;A;C;F;J 50
 example;A;C 50
 example;A;C;K 50
 example;A;C;L 50
+example;A;C;L;qQQ 50
+
