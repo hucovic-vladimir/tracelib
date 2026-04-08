@@ -7,6 +7,7 @@
 #include <deque>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <numeric>
 #include <optional>
 #include <set>
@@ -69,6 +70,21 @@ struct LevenshteinFunctionNameCostModelConfig {
 	long double replaceThreshold = 0.5L;
 };
 
+struct PrecomputedFunctionNameUpdateCosts {
+	std::unordered_map<std::string_view, std::size_t> indexByName{};
+	std::vector<unsigned long> values{};
+	std::size_t dimension = 0;
+
+	unsigned long lookup(std::string_view left, std::string_view right) const {
+		const auto leftIt = indexByName.find(left);
+		const auto rightIt = indexByName.find(right);
+		if(leftIt == indexByName.end() || rightIt == indexByName.end()) {
+			throw std::out_of_range("Missing precomputed Levenshtein cost for function name.");
+		}
+		return values.at(leftIt->second * dimension + rightIt->second);
+	}
+};
+
 inline unsigned long computeLevenshteinDistance(std::string_view left, std::string_view right) {
 	if(left.size() > right.size()) {
 		std::swap(left, right);
@@ -117,7 +133,9 @@ inline long double computeRelativeLengthGap(std::size_t leftLength, std::size_t 
 	return static_cast<long double>(maxLength - minLength) / static_cast<long double>(maxLength);
 }
 
-inline auto makeLevenshteinFunctionNameCostModel(
+inline unsigned long computeLevenshteinFunctionNameUpdateCost(
+	std::string_view leftName,
+	std::string_view rightName,
 	LevenshteinFunctionNameCostModelConfig config = {}
 ) {
 	const unsigned long insertDeleteCost = config.insertDeleteCost;
@@ -126,6 +144,41 @@ inline auto makeLevenshteinFunctionNameCostModel(
 		replacementCost == 0UL ? 0UL : std::min(config.maxUpdateCost, replacementCost - 1UL);
 	const long double replaceThreshold = std::clamp(config.replaceThreshold, 0.0L, 1.0L);
 
+	if(leftName == rightName) {
+		return 0UL;
+	}
+
+	const std::size_t leftLength = leftName.size();
+	const std::size_t rightLength = rightName.size();
+	const std::size_t maxLength = std::max(leftLength, rightLength);
+	const long double lengthGapRatio = computeRelativeLengthGap(leftLength, rightLength);
+	if(lengthGapRatio >= replaceThreshold) {
+		return replacementCost;
+	}
+
+	const unsigned long distance = computeLevenshteinDistance(leftName, rightName);
+	const long double normalizedDistance =
+		maxLength == 0 ? 0.0L : static_cast<long double>(distance) / static_cast<long double>(maxLength);
+	if(normalizedDistance >= replaceThreshold) {
+		return replacementCost;
+	}
+	if(maxUpdateCost == 0UL || replaceThreshold <= 0.0L) {
+		return replacementCost;
+	}
+
+	const long double scaledDistance =
+		(normalizedDistance / replaceThreshold) * static_cast<long double>(maxUpdateCost);
+	return std::min(
+		maxUpdateCost,
+		static_cast<unsigned long>(std::ceil(scaledDistance))
+	);
+}
+
+inline auto makeLevenshteinFunctionNameCostModel(
+	LevenshteinFunctionNameCostModelConfig config = {}
+) {
+	const unsigned long insertDeleteCost = config.insertDeleteCost;
+
 	return AptedCostModel{
 		[insertDeleteCost](const auto&) -> unsigned long {
 			return insertDeleteCost;
@@ -133,37 +186,88 @@ inline auto makeLevenshteinFunctionNameCostModel(
 		[insertDeleteCost](const auto&) -> unsigned long {
 			return insertDeleteCost;
 		},
-		[maxUpdateCost, replacementCost, replaceThreshold](const auto& left, const auto& right) -> unsigned long {
-			if(left.functionName == right.functionName) {
-				return 0UL;
-			}
+		[config](const auto& left, const auto& right) -> unsigned long {
+			return computeLevenshteinFunctionNameUpdateCost(
+				std::string_view{left.functionName},
+				std::string_view{right.functionName},
+				config
+			);
+		}
+	};
+}
 
-			const std::size_t leftLength = left.functionName.size();
-			const std::size_t rightLength = right.functionName.size();
-			const std::size_t maxLength = std::max(leftLength, rightLength);
-			const long double lengthGapRatio = computeRelativeLengthGap(leftLength, rightLength);
-			if(lengthGapRatio >= replaceThreshold) {
-				return replacementCost;
-			}
+template <class NodeData>
+void collectUniqueFunctionNames(
+	CCTree<NodeData>& tree,
+	std::unordered_map<std::string_view, std::size_t>& indexByName,
+	std::vector<std::string_view>& names
+) {
+	for(auto it = tree.preOrderBegin(); it != tree.preOrderEnd(); ++it) {
+		CCTNode<NodeData>* node = *it;
+		if(node == nullptr || node->isRoot()) {
+			continue;
+		}
 
-			const unsigned long distance = computeLevenshteinDistance(
+		const std::string_view name{node->functionName};
+		if(indexByName.contains(name)) {
+			continue;
+		}
+		indexByName.emplace(name, names.size());
+		names.push_back(name);
+	}
+}
+
+template <class NodeData>
+PrecomputedFunctionNameUpdateCosts precomputeLevenshteinFunctionNameUpdateCosts(
+	CCTree<NodeData>& leftTree,
+	CCTree<NodeData>& rightTree,
+	LevenshteinFunctionNameCostModelConfig config = {}
+) {
+	PrecomputedFunctionNameUpdateCosts table{};
+	std::vector<std::string_view> names{};
+	collectUniqueFunctionNames(leftTree, table.indexByName, names);
+	collectUniqueFunctionNames(rightTree, table.indexByName, names);
+
+	table.dimension = names.size();
+	table.values.assign(table.dimension * table.dimension, 0UL);
+	for(std::size_t leftIndex = 0; leftIndex < table.dimension; ++leftIndex) {
+		table.values[leftIndex * table.dimension + leftIndex] = 0UL;
+		for(std::size_t rightIndex = leftIndex + 1; rightIndex < table.dimension; ++rightIndex) {
+			const unsigned long cost = computeLevenshteinFunctionNameUpdateCost(
+				names[leftIndex],
+				names[rightIndex],
+				config
+			);
+			table.values[leftIndex * table.dimension + rightIndex] = cost;
+			table.values[rightIndex * table.dimension + leftIndex] = cost;
+		}
+	}
+
+	return table;
+}
+
+template <class NodeData>
+auto makeLevenshteinFunctionNameCostModel(
+	CCTree<NodeData>& leftTree,
+	CCTree<NodeData>& rightTree,
+	LevenshteinFunctionNameCostModelConfig config = {}
+) {
+	const unsigned long insertDeleteCost = config.insertDeleteCost;
+	auto precomputedCosts = std::make_shared<PrecomputedFunctionNameUpdateCosts>(
+		precomputeLevenshteinFunctionNameUpdateCosts(leftTree, rightTree, config)
+	);
+
+	return AptedCostModel{
+		[insertDeleteCost](const auto&) -> unsigned long {
+			return insertDeleteCost;
+		},
+		[insertDeleteCost](const auto&) -> unsigned long {
+			return insertDeleteCost;
+		},
+		[precomputedCosts](const auto& left, const auto& right) -> unsigned long {
+			return precomputedCosts->lookup(
 				std::string_view{left.functionName},
 				std::string_view{right.functionName}
-			);
-			const long double normalizedDistance =
-				maxLength == 0 ? 0.0L : static_cast<long double>(distance) / static_cast<long double>(maxLength);
-			if(normalizedDistance >= replaceThreshold) {
-				return replacementCost;
-			}
-			if(maxUpdateCost == 0UL || replaceThreshold <= 0.0L) {
-				return replacementCost;
-			}
-
-			const long double scaledDistance =
-				(normalizedDistance / replaceThreshold) * static_cast<long double>(maxUpdateCost);
-			return std::min(
-				maxUpdateCost,
-				static_cast<unsigned long>(std::ceil(scaledDistance))
 			);
 		}
 	};
