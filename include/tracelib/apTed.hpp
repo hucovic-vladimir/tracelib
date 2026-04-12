@@ -4255,11 +4255,11 @@ public:
 		: rowCount(rows), columnCount(cols), values(rows * cols, 0UL) {}
 
 	unsigned long& at(std::size_t row, std::size_t col) {
-		return values.at(row * columnCount + col);
+		return values[row * columnCount + col];
 	}
 
 	const unsigned long& at(std::size_t row, std::size_t col) const {
-		return values.at(row * columnCount + col);
+		return values[row * columnCount + col];
 	}
 
 private:
@@ -4319,8 +4319,8 @@ ForestDistanceMatrix<NodeData> computeKnownForestDistanceMatrix(
 	const BoundaryPathIndexer<NodeData>& rightIndexer,
 	const CostModel& costModel
 ) {
-	const int leftBasePostL = leftIndexer.postL_to_lld.at(static_cast<int>(leftRoot.postOrderId));
-	const int rightBasePostL = rightIndexer.postL_to_lld.at(static_cast<int>(rightRoot.postOrderId));
+	const int leftBasePostL = leftIndexer.postL_to_lld[static_cast<int>(leftRoot.postOrderId)];
+	const int rightBasePostL = rightIndexer.postL_to_lld[static_cast<int>(rightRoot.postOrderId)];
 	const std::size_t rowLimit = static_cast<std::size_t>(leftRoot.postOrderId) + 1U - static_cast<std::size_t>(leftBasePostL);
 	const std::size_t colLimit = static_cast<std::size_t>(rightRoot.postOrderId) + 1U - static_cast<std::size_t>(rightBasePostL);
 	ForestDistanceMatrix<NodeData> forestdist(rowLimit + 1U, colLimit + 1U);
@@ -4341,15 +4341,15 @@ ForestDistanceMatrix<NodeData> computeKnownForestDistanceMatrix(
 			CCTNode<NodeData>& rightNode = getNodeByPostOrder(rightIndexer, rightBasePostL + static_cast<int>(col) - 1);
 			const unsigned long deleteCandidate = forestdist.at(row - 1, col) + costDelete(costModel, leftNode);
 			const unsigned long insertCandidate = forestdist.at(row, col - 1) + costInsert(costModel, rightNode);
-			unsigned long pairCandidate = 0UL;
+				unsigned long pairCandidate = 0UL;
 
-			const int leftPostOrderId = static_cast<int>(leftNode.postOrderId);
-			const int rightPostOrderId = static_cast<int>(rightNode.postOrderId);
-			const int leftLld = leftIndexer.postL_to_lld.at(leftPostOrderId);
-			const int rightLld = rightIndexer.postL_to_lld.at(rightPostOrderId);
-			if(leftLld == leftBasePostL && rightLld == rightBasePostL) {
-				pairCandidate = forestdist.at(row - 1, col - 1) + costMatch(costModel, leftNode, rightNode);
-			} else {
+				const int leftPostOrderId = static_cast<int>(leftNode.postOrderId);
+				const int rightPostOrderId = static_cast<int>(rightNode.postOrderId);
+				const int leftLld = leftIndexer.postL_to_lld[leftPostOrderId];
+				const int rightLld = rightIndexer.postL_to_lld[rightPostOrderId];
+				if(leftLld == leftBasePostL && rightLld == rightBasePostL) {
+					pairCandidate = forestdist.at(row - 1, col - 1) + costMatch(costModel, leftNode, rightNode);
+				} else {
 				const std::size_t leftLldRow = static_cast<std::size_t>(leftLld - leftBasePostL);
 				const std::size_t rightLldCol = static_cast<std::size_t>(rightLld - rightBasePostL);
 				pairCandidate = forestdist.at(leftLldRow, rightLldCol) + getOrComputeKnownTreeDistance(
@@ -4393,8 +4393,8 @@ void appendMappedTreeEditScriptFromKnownDistances(
 	const CostModel& costModel,
 	std::vector<EditOperation<NodeData>>& operations
 ) {
-	const int leftBasePostL = leftIndexer.postL_to_lld.at(static_cast<int>(leftRoot.postOrderId));
-	const int rightBasePostL = rightIndexer.postL_to_lld.at(static_cast<int>(rightRoot.postOrderId));
+	const int leftBasePostL = leftIndexer.postL_to_lld[static_cast<int>(leftRoot.postOrderId)];
+	const int rightBasePostL = rightIndexer.postL_to_lld[static_cast<int>(rightRoot.postOrderId)];
 	const auto forestdist = computeKnownForestDistanceMatrix(
 		leftRoot,
 		rightRoot,
@@ -4438,9 +4438,9 @@ void appendMappedTreeEditScriptFromKnownDistances(
 		CCTNode<NodeData>& leftNode = getNodeByPostOrder(leftIndexer, leftBasePostL + static_cast<int>(row) - 1);
 		CCTNode<NodeData>& rightNode = getNodeByPostOrder(rightIndexer, rightBasePostL + static_cast<int>(col) - 1);
 		const std::size_t leftLldRow =
-			static_cast<std::size_t>(leftIndexer.postL_to_lld.at(static_cast<int>(leftNode.postOrderId)) - leftBasePostL);
+			static_cast<std::size_t>(leftIndexer.postL_to_lld[static_cast<int>(leftNode.postOrderId)] - leftBasePostL);
 		const std::size_t rightLldCol =
-			static_cast<std::size_t>(rightIndexer.postL_to_lld.at(static_cast<int>(rightNode.postOrderId)) - rightBasePostL);
+			static_cast<std::size_t>(rightIndexer.postL_to_lld[static_cast<int>(rightNode.postOrderId)] - rightBasePostL);
 
 		if(leftLldRow == 0 && rightLldCol == 0) {
 			self(self, row - 1, col - 1);
