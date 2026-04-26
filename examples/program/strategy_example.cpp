@@ -1,5 +1,6 @@
 #include <iostream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include <tracelib.hpp>
@@ -15,7 +16,57 @@ void buildTreeFromPerfFolded(const std::string& inputPath, TreeT& tree) {
   builder.build(&tree, &parser);
 }
 
-void printKeyCells(const StrategyArrays& strategy, TreeT& fTree, TreeT& gTree) {
+const char* sideName(Side side) {
+  return side == Side::IN_F ? "F" : "G";
+}
+
+const char* pathTypeName(PathType type) {
+  switch(type) {
+    case PathType::LEFT:
+      return "left";
+    case PathType::RIGHT:
+      return "right";
+    case PathType::INNER:
+      return "inner";
+  }
+  return "unknown";
+}
+
+template <class IndexerT>
+void printDecodedCell(
+    const apted_detail::EncodedAptedStrategyTable& strategy,
+    const IndexerT& fIndexer,
+    const IndexerT& gIndexer,
+    int fPreL,
+    int gPreL) {
+  const int encodedPathId = strategy.at(fPreL, gPreL);
+  const Side side = apted_detail::decodeAptedPathSide(encodedPathId, strategy.leftSize);
+  const apted_detail::EncodedAptedPathDescriptor descriptor = side == Side::IN_F
+      ? apted_detail::decodeAptedPathDescriptor(
+            encodedPathId,
+            strategy.leftSize,
+            fPreL,
+            fIndexer.sizes.at(fPreL))
+      : apted_detail::decodeAptedPathDescriptor(
+            encodedPathId,
+            strategy.leftSize,
+            gPreL,
+            gIndexer.sizes.at(gPreL));
+
+  std::cout << "cell[" << fPreL << "][" << gPreL << "]="
+            << encodedPathId
+            << " (" << sideName(descriptor.side)
+            << ", " << pathTypeName(descriptor.type)
+            << ", leafPreL=" << descriptor.leafPreL
+            << ")";
+}
+
+void printStrategy(
+    const apted_detail::EncodedAptedStrategyTable& strategy,
+    const apted_detail::BoundaryPathIndexer<NodeT>& fIndexer,
+    const apted_detail::BoundaryPathIndexer<NodeT>& gIndexer,
+    TreeT& fTree,
+    TreeT& gTree) {
   fTree.assignPostOrderIds();
   gTree.assignPostOrderIds();
 
@@ -36,23 +87,26 @@ void printKeyCells(const StrategyArrays& strategy, TreeT& fTree, TreeT& gTree) {
             << ", G(actual-root)=" << gActualRootId
             << "\n";
 
-  std::cout << "Key cells (actual-root x actual-root): "
-            << "LF[" << fActualRootId << "][" << gActualRootId << "]="
-            << strategy.LF.at(fActualRootId).at(gActualRootId)
-            << ", RF[" << fActualRootId << "][" << gActualRootId << "]="
-            << strategy.RF.at(fActualRootId).at(gActualRootId)
-            << ", IF[" << fActualRootId << "][" << gActualRootId << "]="
-            << strategy.IF.at(fActualRootId).at(gActualRootId)
-            << "\n";
+  const int fRootPreL = fIndexer.preLByNode.at(const_cast<CCTNode<NodeT>*>(fRoot));
+  const int gRootPreL = gIndexer.preLByNode.at(const_cast<CCTNode<NodeT>*>(gRoot));
+  const int fActualRootPreL = fIndexer.preLByNode.at(const_cast<CCTNode<NodeT>*>(fActualRoot));
+  const int gActualRootPreL = gIndexer.preLByNode.at(const_cast<CCTNode<NodeT>*>(gActualRoot));
 
-  std::cout << "Key cells (.ROOT x .ROOT): "
-            << "LF[" << fRootId << "][" << gRootId << "]="
-            << strategy.LF.at(fRootId).at(gRootId)
-            << ", RF[" << fRootId << "][" << gRootId << "]="
-            << strategy.RF.at(fRootId).at(gRootId)
-            << ", IF[" << fRootId << "][" << gRootId << "]="
-            << strategy.IF.at(fRootId).at(gRootId)
-            << "\n";
+  std::cout << "Key cells (actual-root x actual-root): ";
+  printDecodedCell(strategy, fIndexer, gIndexer, fActualRootPreL, gActualRootPreL);
+  std::cout << "\n";
+
+  std::cout << "Key cells (.ROOT x .ROOT): ";
+  printDecodedCell(strategy, fIndexer, gIndexer, fRootPreL, gRootPreL);
+  std::cout << "\n";
+
+  std::cout << "Encoded strategy table:\n";
+  for(int fPreL = 0; fPreL < strategy.leftSize; ++fPreL) {
+    for(int gPreL = 0; gPreL < strategy.rightSize; ++gPreL) {
+      std::cout << strategy.at(fPreL, gPreL) << " ";
+    }
+    std::cout << "\n";
+  }
 }
 
 void runCase(const std::string& caseName, const std::string& fInput, const std::string& gInput) {
@@ -68,10 +122,13 @@ void runCase(const std::string& caseName, const std::string& fInput, const std::
   std::cout << "F tree:\n" << fTree.toString() << "\n";
   std::cout << "G tree:\n" << gTree.toString() << "\n";
 
-  StrategyArrays strategy = getOptimalStrategy(fTree, gTree);
+  assignFunctionNameIds(fTree, gTree);
+  apted_detail::StrategyComputation<NodeT, UnitCostModel> strategyComputation(fTree, gTree, unitCostModel);
+  apted_detail::EncodedAptedStrategyTable strategy = strategyComputation.getOptimalStrategy();
+  apted_detail::BoundaryPathIndexer<NodeT> fIndexer(*fTree.getActualRootNode(), unitCostModel);
+  apted_detail::BoundaryPathIndexer<NodeT> gIndexer(*gTree.getActualRootNode(), unitCostModel);
 
-  printKeyCells(strategy, fTree, gTree);
-  std::cout << strategy.toString() << "\n";
+  printStrategy(strategy, fIndexer, gIndexer, fTree, gTree);
 }
 
 } // namespace
