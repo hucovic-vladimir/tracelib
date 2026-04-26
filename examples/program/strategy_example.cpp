@@ -68,8 +68,7 @@ void runCase(const std::string& caseName, const std::string& fInput, const std::
   std::cout << "F tree:\n" << fTree.toString() << "\n";
   std::cout << "G tree:\n" << gTree.toString() << "\n";
 
-  AptedCacheContext<NodeT> context;
-  StrategyArrays strategy = getOptimalStrategy(fTree, gTree, context);
+  StrategyArrays strategy = getOptimalStrategy(fTree, gTree);
 
   printKeyCells(strategy, fTree, gTree);
   std::cout << strategy.toString() << "\n";

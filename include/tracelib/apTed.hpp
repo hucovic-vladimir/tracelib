@@ -354,6 +354,87 @@ struct Choice {
 	unsigned long cost;
 };
 
+// Legacy strategy container kept for compatibility/debugging APIs.
+// Runtime GTED no longer consumes this structure.
+struct StrategyArrays {
+	// Arrays of size |F|
+	std::vector<std::vector<int>> LF;
+	std::vector<std::vector<int>> RF;
+	std::vector<std::vector<int>> IF;
+
+	// Array (of arrays) of size |F|x|G|
+	std::vector<std::vector<Choice>> STR;
+
+	// Arrays of size |G|
+	std::vector<int> LG;
+	std::vector<int> RG;
+	std::vector<int> IG;
+	std::vector<int> leafRow;
+
+	StrategyArrays(int fSize, int gSize) {
+		LF = std::vector<std::vector<int>>(fSize, std::vector<int>(gSize));
+		RF = std::vector<std::vector<int>>(fSize, std::vector<int>(gSize));
+		IF = std::vector<std::vector<int>>(fSize, std::vector<int>(gSize));
+
+		STR = std::vector<std::vector<Choice>>(fSize, std::vector<Choice>(gSize));
+
+		LG = std::vector<int>(gSize);
+		RG = std::vector<int>(gSize);
+		IG = std::vector<int>(gSize);
+		leafRow = std::vector<int>(gSize);
+	}
+
+	std::string toString() {
+		std::stringstream sstream;
+		sstream << "LF:\n";
+		for(const auto& row : LF) {
+			for(int val : row) {
+				sstream << val << " ";
+			}
+			sstream << "\n";
+		}
+		sstream << "RF:\n";
+		for(const auto& row : RF) {
+			for(int val : row) {
+				sstream << val << " ";
+			}
+			sstream << "\n";
+		}
+		sstream << "IF:\n";
+		for(const auto& row : IF) {
+			for(int val : row) {
+				sstream << val << " ";
+			}
+			sstream << "\n";
+		}
+
+		sstream << "LG:\n";
+		for(int val : LG) {
+			sstream << val << " ";
+		}
+		sstream << "\nRG:\n";
+		for(int val : RG) {
+			sstream << val << " ";
+		}
+		sstream << "\nIG:\n";
+		for(int val : IG) {
+			sstream << val << " ";
+		}
+
+		sstream << "STR:\n";
+		for(const auto& row : STR) {
+			for(const Choice& choice : row) {
+				sstream << "(" << (choice.side == Side::IN_F ? "F" : "G") << ", " << (choice.type == PathType::INNER ? "Inner" : (choice.type == PathType::LEFT ? "Left" : "Right")) << ", " << choice.cost << ") ";
+			}
+			sstream << "\n";
+		}
+
+		return sstream.str();
+	}
+};
+
+namespace apted_detail {
+
 // Encoded strategy table for full APTED all-path strategy.
 //
 // Each cell stores a single integer path id using the Java APTED convention:
@@ -497,85 +578,6 @@ struct AptedStrategyRowPool {
 			std::fill(row.begin(), row.end(), static_cast<StrategyCost>(0));
 		}
 		rows.push_back(std::move(row));
-	}
-};
-
-// Legacy strategy container kept for compatibility/debugging APIs.
-// Runtime GTED no longer consumes this structure.
-struct StrategyArrays {
-	// Arrays of size |F|
-	std::vector<std::vector<int>> LF;
-	std::vector<std::vector<int>> RF;
-	std::vector<std::vector<int>> IF;
-
-	// Array (of arrays) of size |F|x|G|
-	std::vector<std::vector<Choice>> STR;
-
-	// Arrays of size |G|
-	std::vector<int> LG;
-	std::vector<int> RG;
-	std::vector<int> IG;
-	std::vector<int> leafRow;
-
-	StrategyArrays(int fSize, int gSize) {
-		LF = std::vector<std::vector<int>>(fSize, std::vector<int>(gSize));
-		RF = std::vector<std::vector<int>>(fSize, std::vector<int>(gSize));
-		IF = std::vector<std::vector<int>>(fSize, std::vector<int>(gSize));
-		
-		STR = std::vector<std::vector<Choice>>(fSize, std::vector<Choice>(gSize));
-
-		LG = std::vector<int>(gSize);
-		RG = std::vector<int>(gSize);
-		IG = std::vector<int>(gSize);
-		leafRow = std::vector<int>(gSize);
-	}
-
-	std::string toString() {
-		std::stringstream sstream;
-		sstream << "LF:\n";
-		for(const auto& row : LF) {
-			for(int val : row) {
-				sstream << val << " ";
-			}
-			sstream << "\n";
-		}
-		sstream << "RF:\n";
-		for(const auto& row : RF) {
-			for(int val : row) {
-				sstream << val << " ";
-			}
-			sstream << "\n";
-		}
-		sstream << "IF:\n";
-		for(const auto& row : IF) {
-			for(int val : row) {
-				sstream << val << " ";
-			}
-			sstream << "\n";
-		}
-
-		sstream << "LG:\n";
-		for(int val : LG) {
-			sstream << val << " ";
-		}
-		sstream << "\nRG:\n";
-		for(int val : RG) {
-			sstream << val << " ";
-		}
-		sstream << "\nIG:\n";
-		for(int val : IG) {
-			sstream << val << " ";
-		}
-
-		sstream << "STR:\n";
-		for(const auto& row : STR) {
-			for(const Choice& choice : row) {
-				sstream << "(" << (choice.side == Side::IN_F ? "F" : "G") << ", " << (choice.type == PathType::INNER ? "Inner" : (choice.type == PathType::LEFT ? "Left" : "Right")) << ", " << choice.cost << ") ";
-			}
-			sstream << "\n";
-		}
-
-		return sstream.str();
 	}
 };
 
@@ -1693,8 +1695,6 @@ private:
 
 		const unsigned long subtreeSizeAsUlong = static_cast<unsigned long>(subtreeSize);
 		const unsigned long currentDescSizes = descSizes + subtreeSizeAsUlong;
-		// Equivalent to Java NodeIndexer:
-		// preL_to_desc_sum = ((s * (s + 3)) / 2) - currentDescSizes, where s=subtree size.
 		preL_to_desc_sum[preL] = ((subtreeSizeAsUlong * (subtreeSizeAsUlong + 3UL)) / 2UL) - currentDescSizes;
 		preL_to_kr_sum[preL] = krSizesSum + subtreeSizeAsUlong;
 		preL_to_rev_kr_sum[preL] = revKrSizesSum + subtreeSizeAsUlong;
@@ -1821,8 +1821,6 @@ private:
 };
 
 // Full APTED all-path strategy computation (Information Systems 2016, Algorithm 1).
-//
-// This implementation follows Java APTED computeOptStrategy_postL/postR structure:
 // - strategy table stores encoded path ids (not LRH-only choices)
 // - temporary cost rows are released early and reused for unrelated subtrees
 //   to reduce peak memory during strategy computation
@@ -5189,10 +5187,6 @@ ForestDistanceMatrix<NodeData> computeKnownForestDistanceMatrix(
 				} else {
 					const std::size_t leftLldRow = static_cast<std::size_t>(leftLld - leftBasePostL);
 					const std::size_t rightLldCol = static_cast<std::size_t>(rightLld - rightBasePostL);
-					// Mirror Java forestDist(...): non-trivial subtree pairs use the
-					// precomputed delta entry plus the root update cost. The previous C++
-					// version fell back to computeTreeDistanceCost(...) here, which
-					// recursively rebuilt subtree TED during mapping and dominated runtime.
 					pairCandidate = forestdist.at(leftLldRow, rightLldCol) + getKnownMappedTreeDistanceFromDelta(
 						leftNode,
 						rightNode,
@@ -5334,9 +5328,6 @@ TreeEditDistance<NodeData> reconstructTreeEditDistanceFromKnownDistances(
 	const CostModel& costModel
 ) {
 	TreeEditDistance<NodeData> result{};
-	// GTED stores the final distance for the full input trees in D(root, root),
-	// while the remaining cells stay as delta values used by the Java-style
-	// mapping backtracker below.
 	result.distance = delta.at(leftRoot, rightRoot);
 	result.editOperations.reserve(
 		static_cast<std::size_t>(getSubtreeSize(leftRoot, context)) +
@@ -5357,328 +5348,6 @@ TreeEditDistance<NodeData> reconstructTreeEditDistanceFromKnownDistances(
 	return result;
 }
 
-template <class NodeData>
-unsigned long GTEDDistanceAllPaths(
-	CCTNode<NodeData>& F,
-	CCTNode<NodeData>& G,
-	const EncodedAptedStrategyTable& strategy,
-	AptedCacheContext<NodeData>& context,
-	DPTable<NodeData>& D,
-	BoundaryPathIndexerCache<NodeData>& indexerCache,
-	const auto& costModel = unitCostModel,
-	DPTable<NodeData>* treeDistances = nullptr,
-	TreeScriptMemo<NodeData>* scriptMemo = nullptr,
-	TreeScriptMemo<NodeData>* reverseScriptMemo = nullptr
-) {
-	if(treeDistances != nullptr && hasInitializedDistance(*treeDistances, F, G)) {
-		return getInitializedDistance(*treeDistances, F, G);
-	}
-
-	BoundaryPathIndexer<NodeData>& leftIndexer = indexerCache.forSubtree(F, 0, costModel);
-	BoundaryPathIndexer<NodeData>& rightIndexer = indexerCache.forSubtree(G, 1, costModel);
-
-	const int leftRootPreL = leftIndexer.preLByNode.at(&F);
-	const int rightRootPreL = rightIndexer.preLByNode.at(&G);
-	const int encodedPathId = strategy.at(leftRootPreL, rightRootPreL);
-
-	// The strategy table stores one encoded path id per subtree pair in the original
-	// input orientation (F x G). We decode ownership first, then decode path type
-	// against the owning subtree's current root/size exactly like Java APTED gted(...).
-	const int pathIdOffset = strategy.leftSize;
-	const Side owningSide = decodeAptedPathSide(encodedPathId, pathIdOffset);
-	EncodedAptedPathDescriptor descriptor = owningSide == Side::IN_F
-		? decodeAptedPathDescriptor(
-			  encodedPathId,
-			  pathIdOffset,
-			  leftRootPreL,
-			  leftIndexer.sizes[leftRootPreL]
-		  )
-		: decodeAptedPathDescriptor(
-			  encodedPathId,
-			  pathIdOffset,
-			  rightRootPreL,
-			  rightIndexer.sizes[rightRootPreL]
-		  );
-
-	if(descriptor.side == Side::IN_F) {
-		for(CCTNode<NodeData>* subtree : getRelevantSubtreesForEncodedPath(leftIndexer, leftRootPreL, descriptor.leafPreL)) {
-			if(subtree != nullptr) {
-				GTEDDistanceAllPaths(
-					*subtree,
-					G,
-					strategy,
-					context,
-					D,
-					indexerCache,
-					costModel,
-					treeDistances,
-					scriptMemo,
-					reverseScriptMemo
-				);
-			}
-		}
-
-		const unsigned long distance = runDeltaSinglePath(
-			F,
-			G,
-			descriptor.type,
-			context,
-			D,
-			indexerCache,
-			costModel,
-			treeDistances,
-			scriptMemo,
-			descriptor.leafPreL
-		);
-		setInitializedDistance(treeDistances, F, G, distance);
-		return distance;
-	}
-
-	for(CCTNode<NodeData>* subtree : getRelevantSubtreesForEncodedPath(rightIndexer, rightRootPreL, descriptor.leafPreL)) {
-		if(subtree != nullptr) {
-			GTEDDistanceAllPaths(
-				F,
-				*subtree,
-				strategy,
-				context,
-				D,
-				indexerCache,
-				costModel,
-				treeDistances,
-				scriptMemo,
-				reverseScriptMemo
-			);
-		}
-	}
-
-	// Java APTED handles a G-owned path by swapping the SPF operands and carrying a
-	// treesSwapped flag through the kernel. The previous C++ port transposed the full
-	// DP tables here, which turned one recursive step into an O(|F|*|G|) copy and
-	// dominated runtime on large trees.
-	const unsigned long distance = runDeltaSinglePath(
-		G,
-		F,
-		descriptor.type,
-		context,
-		D,
-		indexerCache,
-		costModel,
-		treeDistances,
-		reverseScriptMemo,
-		descriptor.leafPreL,
-		true
-	);
-
-	if(scriptMemo != nullptr && reverseScriptMemo != nullptr && reverseScriptMemo->contains(G, F)) {
-		scriptMemo->set(F, G, invertTreeEditDistance(reverseScriptMemo->at(G, F)));
-	}
-	setInitializedDistance(treeDistances, F, G, distance);
-	return distance;
-}
-
-template <class NodeData>
-unsigned long GTEDDistanceAllPaths(
-	CCTNode<NodeData>& F,
-	CCTNode<NodeData>& G,
-	const EncodedAptedStrategyTable& strategy,
-	AptedCacheContext<NodeData>& context,
-	DPTable<NodeData>& D,
-	const auto& costModel = unitCostModel,
-	DPTable<NodeData>* treeDistances = nullptr,
-	TreeScriptMemo<NodeData>* scriptMemo = nullptr,
-	TreeScriptMemo<NodeData>* reverseScriptMemo = nullptr
-) {
-	BoundaryPathIndexerCache<NodeData> indexerCache{};
-	return GTEDDistanceAllPaths(
-		F,
-		G,
-		strategy,
-		context,
-		D,
-		indexerCache,
-		costModel,
-		treeDistances,
-		scriptMemo,
-		reverseScriptMemo
-	);
-}
-
-template <class NodeData>
-void GTEDAllPaths(
-	CCTNode<NodeData>& F,
-	CCTNode<NodeData>& G,
-	const EncodedAptedStrategyTable& strategy,
-	AptedCacheContext<NodeData>& context,
-	DPTable<NodeData>& D,
-	BoundaryPathIndexerCache<NodeData>& indexerCache,
-	const auto& costModel = unitCostModel,
-	DPTable<NodeData>* treeDistances = nullptr,
-	TreeScriptMemo<NodeData>* scriptMemo = nullptr,
-	TreeScriptMemo<NodeData>* reverseScriptMemo = nullptr
-) {
-	const unsigned long distance = GTEDDistanceAllPaths(
-		F,
-		G,
-		strategy,
-		context,
-		D,
-		indexerCache,
-		costModel,
-		treeDistances,
-		scriptMemo,
-		reverseScriptMemo
-	);
-	if(D.hasRow(F) && D.hasColumn(G)) {
-		D.at(F, G) = distance;
-	}
-	setInitializedDistance(treeDistances, F, G, distance);
-}
-
-template <class NodeData>
-void GTEDAllPaths(
-	CCTNode<NodeData>& F,
-	CCTNode<NodeData>& G,
-	const EncodedAptedStrategyTable& strategy,
-	AptedCacheContext<NodeData>& context,
-	DPTable<NodeData>& D,
-	const auto& costModel = unitCostModel,
-	DPTable<NodeData>* treeDistances = nullptr,
-	TreeScriptMemo<NodeData>* scriptMemo = nullptr,
-	TreeScriptMemo<NodeData>* reverseScriptMemo = nullptr
-) {
-	BoundaryPathIndexerCache<NodeData> indexerCache{};
-	GTEDAllPaths(
-		F,
-		G,
-		strategy,
-		context,
-		D,
-		indexerCache,
-		costModel,
-		treeDistances,
-		scriptMemo,
-		reverseScriptMemo
-	);
-}
-
-template <class NodeData>
-void GTED(
-	CCTree<NodeData>& F,
-	CCTree<NodeData>& G,
-	AptedCacheContext<NodeData>& context,
-	DPTable<NodeData>& D,
-	const auto& costModel = unitCostModel,
-	DPTable<NodeData>* treeDistances = nullptr,
-	TreeScriptMemo<NodeData>* scriptMemo = nullptr,
-	TreeScriptMemo<NodeData>* reverseScriptMemo = nullptr
-) {
-	F.assignPostOrderIds();
-	G.assignPostOrderIds();
-	assignFunctionNameIds(F, G);
-	D.bindByPostOrder(F, G);
-	if(treeDistances != nullptr) {
-		treeDistances->bindByPostOrder(F, G);
-		treeDistances->fill(DPTable<NodeData>::UNINITIALIZED);
-	}
-	// Main execution path:
-	// 1) compute full all-path strategy as encoded path ids,
-	// 2) run GTED recursion guided by that table.
-	const EncodedAptedStrategyTable strategy = getOptimalStrategyAllPaths(F, G, costModel);
-	BoundaryPathIndexerCache<NodeData> indexerCache{};
-	GTEDAllPaths(
-		*F.getActualRootNode(),
-		*G.getActualRootNode(),
-		strategy,
-		context,
-		D,
-		indexerCache,
-		costModel,
-		treeDistances,
-		scriptMemo,
-		reverseScriptMemo
-	);
-}
-
-template <class NodeData>
-unsigned long GTEDDistance(
-	CCTree<NodeData>& F,
-	CCTree<NodeData>& G,
-	AptedCacheContext<NodeData>& context,
-	DPTable<NodeData>& D,
-	const auto& costModel = unitCostModel,
-	DPTable<NodeData>* treeDistances = nullptr,
-	TreeScriptMemo<NodeData>* scriptMemo = nullptr,
-	TreeScriptMemo<NodeData>* reverseScriptMemo = nullptr
-) {
-	GTED(F, G, context, D, costModel, treeDistances, scriptMemo, reverseScriptMemo);
-	return D.at(*F.getActualRootNode(), *G.getActualRootNode());
-}
-
-template <class NodeData>
-TreeEditDistance<NodeData> GTEDWithEditScript(
-	CCTree<NodeData>& F,
-	CCTree<NodeData>& G,
-	AptedCacheContext<NodeData>& context,
-	DPTable<NodeData>& D,
-	const auto& costModel = unitCostModel
-) {
-	GTED(
-		F,
-		G,
-		context,
-		D,
-		costModel,
-		static_cast<DPTable<NodeData>*>(nullptr),
-		static_cast<TreeScriptMemo<NodeData>*>(nullptr),
-		static_cast<TreeScriptMemo<NodeData>*>(nullptr)
-	);
-	return reconstructTreeEditDistanceFromKnownDistances(
-		*F.getActualRootNode(),
-		*G.getActualRootNode(),
-		context,
-		D,
-		costModel
-	);
-}
-
-template <class NodeData>
-void GTED(
-	CCTree<NodeData>& F,
-	CCTree<NodeData>& G,
-	AptedCacheContext<NodeData>& context,
-	DPTable<NodeData>& D,
-	DPTable<NodeData>* treeDistances = nullptr,
-	TreeScriptMemo<NodeData>* scriptMemo = nullptr,
-	TreeScriptMemo<NodeData>* reverseScriptMemo = nullptr
-) {
-	GTED(F, G, context, D, unitCostModel, treeDistances, scriptMemo, reverseScriptMemo);
-}
-
-template <class NodeData>
-unsigned long GTEDDistance(
-	CCTree<NodeData>& F,
-	CCTree<NodeData>& G,
-	AptedCacheContext<NodeData>& context,
-	DPTable<NodeData>& D,
-	DPTable<NodeData>* treeDistances = nullptr,
-	TreeScriptMemo<NodeData>* scriptMemo = nullptr,
-	TreeScriptMemo<NodeData>* reverseScriptMemo = nullptr
-) {
-	return GTEDDistance(F, G, context, D, unitCostModel, treeDistances, scriptMemo, reverseScriptMemo);
-}
-
-template <class NodeData>
-TreeEditDistance<NodeData> GTEDWithEditScript(
-	CCTree<NodeData>& F,
-	CCTree<NodeData>& G,
-	AptedCacheContext<NodeData>& context,
-	DPTable<NodeData>& D
-) {
-	return GTEDWithEditScript(F, G, context, D, unitCostModel);
-}
-
-namespace apted_detail {
-
 template<class NodeData, class CostModel = UnitCostModel>
 class APTED {
 public:
@@ -5687,22 +5356,161 @@ public:
 		  right_(right),
 		  costModel_(costModel) {}
 
+	APTED(const APTED&) = delete;
+	APTED& operator=(const APTED&) = delete;
+	APTED(APTED&&) = delete;
+	APTED& operator=(APTED&&) = delete;
+
 	unsigned long computeDistance() {
-		return GTEDDistance(left_, right_, context_, distanceTable_, costModel_);
+		return computeDistanceTable();
 	}
 
 	TreeEditDistance<NodeData> computeEditScript() {
-		return GTEDWithEditScript(left_, right_, context_, distanceTable_, costModel_);
+		computeDistanceTable();
+		return reconstructTreeEditDistanceFromKnownDistances(
+			*left_.getActualRootNode(),
+			*right_.getActualRootNode(),
+			context_,
+			distanceTable_,
+			costModel_
+		);
 	}
 
 private:
+	unsigned long computeDistanceTable() {
+		left_.assignPostOrderIds();
+		right_.assignPostOrderIds();
+		assignFunctionNameIds(left_, right_);
+		distanceTable_.bindByPostOrder(left_, right_);
+		treeDistances_.bindByPostOrder(left_, right_);
+		treeDistances_.fill(DPTable<NodeData>::UNINITIALIZED);
+		scriptMemo_ = TreeScriptMemo<NodeData>{};
+		reverseScriptMemo_ = TreeScriptMemo<NodeData>{};
+		indexerCache_.clear();
+		strategy_ = getOptimalStrategyAllPaths(left_, right_, costModel_);
+
+		computeAllPaths(*left_.getActualRootNode(), *right_.getActualRootNode());
+		return distanceTable_.at(*left_.getActualRootNode(), *right_.getActualRootNode());
+	}
+
+	void computeAllPaths(CCTNode<NodeData>& leftRoot, CCTNode<NodeData>& rightRoot) {
+		const unsigned long distance = computeDistanceAllPaths(leftRoot, rightRoot);
+		if(distanceTable_.hasRow(leftRoot) && distanceTable_.hasColumn(rightRoot)) {
+			distanceTable_.at(leftRoot, rightRoot) = distance;
+		}
+	}
+
+	unsigned long computeDistanceAllPaths(CCTNode<NodeData>& leftRoot, CCTNode<NodeData>& rightRoot) {
+		BoundaryPathIndexer<NodeData>& leftIndexer = indexerCache_.forSubtree(leftRoot, 0, costModel_);
+		BoundaryPathIndexer<NodeData>& rightIndexer = indexerCache_.forSubtree(rightRoot, 1, costModel_);
+
+		const int leftRootPreL = leftIndexer.preLByNode.at(&leftRoot);
+		const int rightRootPreL = rightIndexer.preLByNode.at(&rightRoot);
+		const EncodedAptedStrategyTable& strategy = *strategy_;
+		const int encodedPathId = strategy.at(leftRootPreL, rightRootPreL);
+
+		// The strategy table stores one encoded path id per subtree pair in the original
+		// input orientation (F x G).
+		const int pathIdOffset = strategy.leftSize;
+		const Side owningSide = decodeAptedPathSide(encodedPathId, pathIdOffset);
+		EncodedAptedPathDescriptor descriptor = owningSide == Side::IN_F
+			? decodeAptedPathDescriptor(
+				  encodedPathId,
+				  pathIdOffset,
+				  leftRootPreL,
+				  leftIndexer.sizes[leftRootPreL]
+			  )
+			: decodeAptedPathDescriptor(
+				  encodedPathId,
+				  pathIdOffset,
+				  rightRootPreL,
+				  rightIndexer.sizes[rightRootPreL]
+			  );
+
+		if(descriptor.side == Side::IN_F) {
+			for(CCTNode<NodeData>* subtree : getRelevantSubtreesForEncodedPath(leftIndexer, leftRootPreL, descriptor.leafPreL)) {
+				if(subtree != nullptr) {
+					computeDistanceAllPaths(*subtree, rightRoot);
+				}
+			}
+
+			const unsigned long distance = runDeltaSinglePath(
+				leftRoot,
+				rightRoot,
+				descriptor.type,
+				context_,
+				distanceTable_,
+				indexerCache_,
+				costModel_,
+				static_cast<DPTable<NodeData>*>(nullptr),
+				static_cast<TreeScriptMemo<NodeData>*>(nullptr),
+				descriptor.leafPreL
+			);
+			return distance;
+		}
+
+		for(CCTNode<NodeData>* subtree : getRelevantSubtreesForEncodedPath(rightIndexer, rightRootPreL, descriptor.leafPreL)) {
+			if(subtree != nullptr) {
+				computeDistanceAllPaths(leftRoot, *subtree);
+			}
+		}
+
+		const unsigned long distance = runDeltaSinglePath(
+			rightRoot,
+			leftRoot,
+			descriptor.type,
+			context_,
+			distanceTable_,
+			indexerCache_,
+			costModel_,
+			static_cast<DPTable<NodeData>*>(nullptr),
+			static_cast<TreeScriptMemo<NodeData>*>(nullptr),
+			descriptor.leafPreL,
+			true
+		);
+
+		return distance;
+	}
+
 	CCTree<NodeData>& left_;
 	CCTree<NodeData>& right_;
 	CostModel costModel_;
 	AptedCacheContext<NodeData> context_{};
 	DPTable<NodeData> distanceTable_{};
+	DPTable<NodeData> treeDistances_{};
+	TreeScriptMemo<NodeData> scriptMemo_{};
+	TreeScriptMemo<NodeData> reverseScriptMemo_{};
+	std::optional<EncodedAptedStrategyTable> strategy_{};
+	BoundaryPathIndexerCache<NodeData> indexerCache_{};
 };
 
+} // namespace apted_detail
+
+template <class NodeData>
+StrategyArrays getOptimalStrategy(CCTree<NodeData>& left, CCTree<NodeData>& right) {
+	return apted_detail::getOptimalStrategy(left, right);
+}
+
+template <class NodeData>
+unsigned long GTEDDistance(CCTree<NodeData>& left, CCTree<NodeData>& right) {
+	return GTEDDistance(left, right, unitCostModel);
+}
+
+template <class NodeData, class CostModel>
+unsigned long GTEDDistance(CCTree<NodeData>& left, CCTree<NodeData>& right, CostModel costModel) {
+	apted_detail::APTED<NodeData, CostModel> apted(left, right, costModel);
+	return apted.computeDistance();
+}
+
+template <class NodeData>
+TreeEditDistance<NodeData> GTEDWithEditScript(CCTree<NodeData>& left, CCTree<NodeData>& right) {
+	return GTEDWithEditScript(left, right, unitCostModel);
+}
+
+template <class NodeData, class CostModel>
+TreeEditDistance<NodeData> GTEDWithEditScript(CCTree<NodeData>& left, CCTree<NodeData>& right, CostModel costModel) {
+	apted_detail::APTED<NodeData, CostModel> apted(left, right, costModel);
+	return apted.computeEditScript();
 }
 
 template<class NodeData>
