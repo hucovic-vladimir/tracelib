@@ -41,9 +41,13 @@ public:
     /**
      * @brief The node data should be an instance of class derived from NodeData class.
      */
-    NodeData* data = nullptr;
+		NodeData* data = nullptr;
 
 		unsigned long postOrderId = 0;
+		// Transient algorithmic label id used by APTED hot paths. It is assigned per
+		// tree-pair run so unit-cost rename checks can compare integers instead of
+		// repeatedly comparing function-name strings in the innermost DP loops.
+		unsigned int functionNameId = 0;
 
     /**
      * @brief The parent node of this node.
@@ -237,6 +241,12 @@ CCTNode<NodeData> * CCTNode<NodeData>::getChild(const std::string &childName) {
     return it != this->index.end() ? it->second : nullptr;
 }
 
+template<class NodeData>
+struct TreeEditDistance {
+    unsigned long distance = 0;
+    std::vector<Operation<CCTNode<NodeData>>> editOperations{};
+};
+
 /**
  * @brief A class representing a Calling Context Tree (CCT).
  * @tparam NodeData A derived class from NodeData. Although this is not enforced, the Builder class expects the methods
@@ -331,6 +341,12 @@ public:
      */
     void prune(long long int threshold);
     std::pair<int, std::vector<Operation<CCTNode<NodeData>>>> treeEditDistance(CCTree<NodeData>& other);
+    unsigned long aptedDistance(CCTree<NodeData>& other);
+    template<class CostModel>
+    unsigned long aptedDistance(CCTree<NodeData>& other, CostModel costModel);
+    TreeEditDistance<NodeData> aptedEditScript(CCTree<NodeData>& other);
+    template<class CostModel>
+    TreeEditDistance<NodeData> aptedEditScript(CCTree<NodeData>& other, CostModel costModel);
 
     /**
      * @brief Form string representation of the tree.

@@ -12,6 +12,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(INCLUDE_PYTHON_BINDINGS "Include the python bindings in building and installation process." OFF)
 option(INCLUDE_EXAMPLE_PROGRAMS "Include the example programs in building process." OFF)
+option(TRACELIB_ENABLE_EMBEDDINGS "Build ONNX/tokenizer embedding support." OFF)
 
 # Directory structure
 set(SRC_DIR ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -47,6 +48,17 @@ target_link_libraries(${PROJECT_NAME}
   PUBLIC nlohmann_json::nlohmann_json
 	PUBLIC zstd::libzstd_shared
 )
+
+if(TRACELIB_ENABLE_EMBEDDINGS)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(ONNXRUNTIME REQUIRED IMPORTED_TARGET libonnxruntime)
+    add_subdirectory(external/tokenizers-cpp external/tokenizers-cpp-build EXCLUDE_FROM_ALL)
+    target_sources(${PROJECT_NAME} PRIVATE ${SRC_DIR}/functionNameEmbedding.cpp)
+    target_link_libraries(${PROJECT_NAME}
+        PRIVATE tokenizers_cpp
+        PRIVATE PkgConfig::ONNXRUNTIME
+    )
+endif()
 
 install(TARGETS ${PROJECT_NAME} # EXPORT tracelibConfig
 		EXPORT tracelibTargets
