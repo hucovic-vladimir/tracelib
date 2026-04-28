@@ -53,7 +53,11 @@ if(TRACELIB_ENABLE_EMBEDDINGS)
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(ONNXRUNTIME REQUIRED IMPORTED_TARGET libonnxruntime)
     add_subdirectory(external/tokenizers-cpp external/tokenizers-cpp-build EXCLUDE_FROM_ALL)
-    target_sources(${PROJECT_NAME} PRIVATE ${SRC_DIR}/functionNameEmbedding.cpp)
+    target_sources(${PROJECT_NAME} PRIVATE
+        ${SRC_DIR}/functionNameEmbedding.cpp
+        ${SRC_DIR}/nliDeberta.cpp
+        ${SRC_DIR}/onnxTextRuntime.cpp
+    )
     target_link_libraries(${PROJECT_NAME}
         PRIVATE tokenizers_cpp
         PRIVATE PkgConfig::ONNXRUNTIME

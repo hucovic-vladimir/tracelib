@@ -13,5 +13,6 @@
 #include "tracelib/callingContextTree.hpp"
 #include "tracelib/builder.hpp"
 #include "tracelib/apTed.hpp"
+#include "tracelib/nliDeberta.hpp"
 
 #endif //TRACELIB_HPP

@@ -1,34 +1,16 @@
 #include "tracelib/functionNameEmbedding.hpp"
 
-#include <onnxruntime_cxx_api.h>
-#include <tokenizers_cpp.h>
+#include "tracelib/detail/onnxTextRuntime.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <cmath>
-#include <cstdint>
-#include <fstream>
 #include <numeric>
 #include <stdexcept>
+#include <utility>
 
 namespace tracelib {
 	namespace {
-
-		std::string readFile(const std::string& path) {
-			std::ifstream input(path, std::ios::binary);
-			if (!input) {
-				throw std::runtime_error("Failed to open file: " + path);
-			}
-
-			input.seekg(0, std::ios::end);
-			const auto size = input.tellg();
-			input.seekg(0, std::ios::beg);
-
-			std::string data(static_cast<std::size_t>(size), '\0');
-			input.read(data.data(), size);
-			return data;
-		}
 
 		bool isSeparator(char value) {
 			switch (value) {
@@ -94,37 +76,21 @@ namespace tracelib {
 			return isAlpha(current) && isDigit(previous);
 		}
 
-		std::vector<std::string> getInputNames(Ort::Session& session, Ort::AllocatorWithDefaultOptions& allocator) {
-			std::vector<std::string> names;
-			names.reserve(session.GetInputCount());
-			for (std::size_t index = 0; index < session.GetInputCount(); ++index) {
-				names.emplace_back(session.GetInputNameAllocated(index, allocator).get());
-			}
-			return names;
-		}
+		void normalizeInPlace(std::vector<float>& embedding) {
+			const float norm = std::sqrt(std::inner_product(
+						embedding.begin(),
+						embedding.end(),
+						embedding.begin(),
+						0.0F
+			));
 
-		std::vector<std::string> getOutputNames(Ort::Session& session, Ort::AllocatorWithDefaultOptions& allocator) {
-			std::vector<std::string> names;
-			names.reserve(session.GetOutputCount());
-			for (std::size_t index = 0; index < session.GetOutputCount(); ++index) {
-				names.emplace_back(session.GetOutputNameAllocated(index, allocator).get());
+			if (!std::isfinite(norm) || norm <= 0.0F) {
+				throw std::runtime_error("Invalid embedding norm.");
 			}
-			return names;
-		}
 
-		std::vector<int64_t> makeInputIds(const std::vector<int32_t>& tokenIds, std::size_t maxSequenceLength) {
-			std::vector<int64_t> inputIds(maxSequenceLength, 0);
-			const std::size_t count = std::min(tokenIds.size(), maxSequenceLength);
-			for (std::size_t index = 0; index < count; ++index) {
-				inputIds[index] = static_cast<int64_t>(tokenIds[index]);
+			for (float& value : embedding) {
+				value /= norm;
 			}
-			return inputIds;
-		}
-
-		std::vector<int64_t> makeAttentionMask(std::size_t tokenCount, std::size_t maxSequenceLength) {
-			std::vector<int64_t> attentionMask(maxSequenceLength, 0);
-			std::fill_n(attentionMask.begin(), std::min(tokenCount, maxSequenceLength), 1);
-			return attentionMask;
 		}
 
 		std::vector<float> meanPoolAndNormalize(
@@ -146,57 +112,30 @@ namespace tracelib {
 				}
 			}
 
-			if (tokenCount > 0.0F) {
-				for (float& value : embedding) {
-					value /= tokenCount;
-				}
+			if (tokenCount <= 0.0F) {
+				throw std::runtime_error("No valid tokens for mean pooling.");
 			}
 
-			const float norm = std::sqrt(std::inner_product(embedding.begin(), embedding.end(), embedding.begin(), 0.0F));
-			if (norm > 0.0F) {
-				for (float& value : embedding) {
-					value /= norm;
-				}
+			for (float& value : embedding) {
+				value /= tokenCount;
 			}
 
+			normalizeInPlace(embedding);
 			return embedding;
 		}
-
 	}
 
 	struct OnnxTextEmbedder::Impl {
 		Impl(std::string modelPath, std::string tokenizerPath, std::size_t maxSequenceLength)
 			: maxSequenceLength(maxSequenceLength),
-			tokenizer(tokenizers::Tokenizer::FromBlobJSON(readFile(tokenizerPath))),
-			env(ORT_LOGGING_LEVEL_WARNING, "tracelib_onxx_text_embedder"),
-			sessionOptions(),
-			session(nullptr) {
+			runtime(std::move(modelPath), std::move(tokenizerPath), "tracelib_onnx_text_embedder") {
 				if (this->maxSequenceLength == 0) {
 					throw std::invalid_argument("maxSequenceLength must be greater than zero.");
-				}
-				if (!tokenizer) {
-					throw std::runtime_error("Failed to construct tokenizer from: " + tokenizerPath);
-				}
-
-				sessionOptions.SetIntraOpNumThreads(1);
-				sessionOptions.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_EXTENDED);
-				session = Ort::Session(env, modelPath.c_str(), sessionOptions);
-
-				Ort::AllocatorWithDefaultOptions allocator{};
-				inputNames = getInputNames(session, allocator);
-				outputNames = getOutputNames(session, allocator);
-				if (inputNames.empty() || outputNames.empty()) {
-					throw std::runtime_error("Expected the ONNX model to have at least one input and one output.");
 				}
 			}
 
 		std::size_t maxSequenceLength;
-		std::unique_ptr<tokenizers::Tokenizer> tokenizer;
-		Ort::Env env;
-		Ort::SessionOptions sessionOptions;
-		Ort::Session session;
-		std::vector<std::string> inputNames;
-		std::vector<std::string> outputNames;
+		detail::OnnxTextRuntime runtime;
 	};
 
 	OnnxTextEmbedder::OnnxTextEmbedder(
@@ -212,92 +151,55 @@ namespace tracelib {
 	OnnxTextEmbedder& OnnxTextEmbedder::operator=(OnnxTextEmbedder&&) noexcept = default;
 
 	std::vector<float> OnnxTextEmbedder::embedText(std::string_view text) const {
-		const std::vector<int32_t> tokenIds = impl->tokenizer->Encode(std::string{text});
-		if (tokenIds.empty()) {
-			throw std::runtime_error("Tokenizer returned no token ids.");
-		}
+		const std::vector<int32_t> tokenIds = impl->runtime.encode(text);
 
-		std::vector<int64_t> inputIds = makeInputIds(tokenIds, impl->maxSequenceLength);
-		std::vector<int64_t> attentionMask = makeAttentionMask(tokenIds.size(), impl->maxSequenceLength);
+		std::vector<int64_t> inputIds = detail::makePaddedInputIds(tokenIds, impl->maxSequenceLength);
+		std::vector<int64_t> attentionMask = detail::makeAttentionMask(tokenIds.size(), impl->maxSequenceLength);
 		std::vector<int64_t> tokenTypeIds(impl->maxSequenceLength, 0);
-		const std::array<int64_t, 2> inputShape{1, static_cast<int64_t>(impl->maxSequenceLength)};
 
-		Ort::MemoryInfo memoryInfo = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
-		std::unordered_map<std::string, Ort::Value> tensors;
-		tensors.emplace(
-				"input_ids",
-				Ort::Value::CreateTensor<int64_t>(
-					memoryInfo,
-					inputIds.data(),
-					inputIds.size(),
-					inputShape.data(),
-					inputShape.size()
-					)
-				);
-		tensors.emplace(
-				"attention_mask",
-				Ort::Value::CreateTensor<int64_t>(
-					memoryInfo,
-					attentionMask.data(),
-					attentionMask.size(),
-					inputShape.data(),
-					inputShape.size()
-					)
-				);
-		tensors.emplace(
-				"token_type_ids",
-				Ort::Value::CreateTensor<int64_t>(
-					memoryInfo,
-					tokenTypeIds.data(),
-					tokenTypeIds.size(),
-					inputShape.data(),
-					inputShape.size()
-					)
-				);
-
-		std::vector<const char*> inputNamePointers;
-		std::vector<Ort::Value> inputTensors;
-		inputNamePointers.reserve(impl->inputNames.size());
-		inputTensors.reserve(impl->inputNames.size());
-		for (const std::string& name : impl->inputNames) {
-			auto tensorIt = tensors.find(name);
-			if (tensorIt == tensors.end()) {
-				throw std::runtime_error("Unsupported model input: " + name);
-			}
-			inputNamePointers.push_back(name.c_str());
-			inputTensors.push_back(std::move(tensorIt->second));
-		}
-
-		std::vector<const char*> outputNamePointers;
-		outputNamePointers.reserve(impl->outputNames.size());
-		for (const std::string& name : impl->outputNames) {
-			outputNamePointers.push_back(name.c_str());
-		}
-
-		std::vector<Ort::Value> outputs = impl->session.Run(
-				Ort::RunOptions{nullptr},
-				inputNamePointers.data(),
-				inputTensors.data(),
-				inputTensors.size(),
-				outputNamePointers.data(),
-				outputNamePointers.size()
-				);
-		if (outputs.empty()) {
-			throw std::runtime_error("ONNX Runtime returned no outputs.");
-		}
+		std::vector<Ort::Value> outputs = impl->runtime.run({
+			{"input_ids", &inputIds},
+			{"attention_mask", &attentionMask},
+			{"token_type_ids", &tokenTypeIds}
+		});
 
 		const auto shapeInfo = outputs.front().GetTensorTypeAndShapeInfo();
 		const std::vector<int64_t> outputShape = shapeInfo.GetShape();
-		if (outputShape.size() != 3 || outputShape[0] != 1 || outputShape[1] <= 0 || outputShape[2] <= 0) {
-			throw std::runtime_error("Expected first ONNX output to have shape [1, sequence_length, hidden_dimension].");
+		const float* outputData = outputs.front().GetTensorData<float>();
+
+		if (outputShape.size() == 2) {
+			if (outputShape[0] != 1 || outputShape[1] <= 0) {
+				throw std::runtime_error("Expected first ONNX output to have shape [1, embedding_dimension].");
+			}
+
+			const std::size_t embeddingDimension = static_cast<std::size_t>(outputShape[1]);
+
+			std::vector<float> embedding(
+					outputData,
+					outputData + embeddingDimension
+					);
+
+			normalizeInPlace(embedding);
+
+			return embedding;
 		}
 
-		const float* tokenEmbeddings = outputs.front().GetTensorData<float>();
-		return meanPoolAndNormalize(
-				tokenEmbeddings,
-				attentionMask,
-				static_cast<std::size_t>(outputShape[1]),
-				static_cast<std::size_t>(outputShape[2])
+		if (outputShape.size() == 3) {
+			if (outputShape[0] != 1 || outputShape[1] <= 0 || outputShape[2] <= 0) {
+				throw std::runtime_error("Expected first ONNX output to have shape [1, sequence_length, hidden_dimension].");
+			}
+
+			return meanPoolAndNormalize(
+					outputData,
+					attentionMask,
+					static_cast<std::size_t>(outputShape[1]),
+					static_cast<std::size_t>(outputShape[2])
+					);
+		}
+
+		throw std::runtime_error(
+				"Expected first ONNX output to have shape [1, embedding_dimension] "
+				"or [1, sequence_length, hidden_dimension]."
 				);
 	}
 
@@ -310,11 +212,11 @@ namespace tracelib {
 	}
 
 	const std::vector<std::string>& OnnxTextEmbedder::inputNames() const {
-		return impl->inputNames;
+		return impl->runtime.inputNames();
 	}
 
 	const std::vector<std::string>& OnnxTextEmbedder::outputNames() const {
-		return impl->outputNames;
+		return impl->runtime.outputNames();
 	}
 
 	std::string OnnxTextEmbedder::normalizeFunctionName(std::string_view functionName) {
