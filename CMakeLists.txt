@@ -57,7 +57,9 @@ if(TRACELIB_ENABLE_EMBEDDINGS)
         ${SRC_DIR}/functionNameEmbedding.cpp
         ${SRC_DIR}/nliDeberta.cpp
         ${SRC_DIR}/onnxTextRuntime.cpp
+        ${SRC_DIR}/semanticUpdateCost.cpp
     )
+    target_compile_definitions(${PROJECT_NAME} PUBLIC TRACELIB_ENABLE_EMBEDDINGS)
     target_link_libraries(${PROJECT_NAME}
         PRIVATE tokenizers_cpp
         PRIVATE PkgConfig::ONNXRUNTIME

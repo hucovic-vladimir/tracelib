@@ -14,5 +14,8 @@
 #include "tracelib/builder.hpp"
 #include "tracelib/apTed.hpp"
 #include "tracelib/nliDeberta.hpp"
+#ifdef TRACELIB_ENABLE_EMBEDDINGS
+#include "tracelib/semanticUpdateCost.hpp"
+#endif
 
 #endif //TRACELIB_HPP

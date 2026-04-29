@@ -95,7 +95,7 @@ namespace tracelib {
 
 		std::vector<float> meanPoolAndNormalize(
 				const float* tokenEmbeddings,
-				const std::vector<int64_t>& attentionMask,
+				const int64_t* attentionMask,
 				std::size_t sequenceLength,
 				std::size_t hiddenDimension
 				) {
@@ -151,16 +151,35 @@ namespace tracelib {
 	OnnxTextEmbedder& OnnxTextEmbedder::operator=(OnnxTextEmbedder&&) noexcept = default;
 
 	std::vector<float> OnnxTextEmbedder::embedText(std::string_view text) const {
-		const std::vector<int32_t> tokenIds = impl->runtime.encode(text);
+		std::vector<std::string_view> texts{text};
+		return embedTexts(texts).front();
+	}
 
-		std::vector<int64_t> inputIds = detail::makePaddedInputIds(tokenIds, impl->maxSequenceLength);
-		std::vector<int64_t> attentionMask = detail::makeAttentionMask(tokenIds.size(), impl->maxSequenceLength);
-		std::vector<int64_t> tokenTypeIds(impl->maxSequenceLength, 0);
+	std::vector<std::vector<float>> OnnxTextEmbedder::embedTexts(const std::vector<std::string_view>& texts) const {
+		if(texts.empty()) {
+			return {};
+		}
+
+		const std::size_t batchSize = texts.size();
+		const std::size_t sequenceLength = impl->maxSequenceLength;
+		std::vector<int64_t> inputIds{};
+		std::vector<int64_t> attentionMask{};
+		std::vector<int64_t> tokenTypeIds(batchSize * sequenceLength, 0);
+		inputIds.reserve(batchSize * sequenceLength);
+		attentionMask.reserve(batchSize * sequenceLength);
+
+		for(std::string_view text : texts) {
+			const std::vector<int32_t> tokenIds = impl->runtime.encode(text);
+			std::vector<int64_t> paddedInputIds = detail::makePaddedInputIds(tokenIds, sequenceLength);
+			std::vector<int64_t> paddedAttentionMask = detail::makeAttentionMask(tokenIds.size(), sequenceLength);
+			inputIds.insert(inputIds.end(), paddedInputIds.begin(), paddedInputIds.end());
+			attentionMask.insert(attentionMask.end(), paddedAttentionMask.begin(), paddedAttentionMask.end());
+		}
 
 		std::vector<Ort::Value> outputs = impl->runtime.run({
-			{"input_ids", &inputIds},
-			{"attention_mask", &attentionMask},
-			{"token_type_ids", &tokenTypeIds}
+			{"input_ids", &inputIds, batchSize, sequenceLength},
+			{"attention_mask", &attentionMask, batchSize, sequenceLength},
+			{"token_type_ids", &tokenTypeIds, batchSize, sequenceLength}
 		});
 
 		const auto shapeInfo = outputs.front().GetTensorTypeAndShapeInfo();
@@ -168,43 +187,72 @@ namespace tracelib {
 		const float* outputData = outputs.front().GetTensorData<float>();
 
 		if (outputShape.size() == 2) {
-			if (outputShape[0] != 1 || outputShape[1] <= 0) {
-				throw std::runtime_error("Expected first ONNX output to have shape [1, embedding_dimension].");
+			if (outputShape[0] != static_cast<int64_t>(batchSize) || outputShape[1] <= 0) {
+				throw std::runtime_error("Expected first ONNX output to have shape [batch_size, embedding_dimension].");
 			}
 
 			const std::size_t embeddingDimension = static_cast<std::size_t>(outputShape[1]);
+			std::vector<std::vector<float>> embeddings{};
+			embeddings.reserve(batchSize);
+			for(std::size_t batchIndex = 0; batchIndex < batchSize; ++batchIndex) {
+				const float* rowBegin = outputData + batchIndex * embeddingDimension;
+				std::vector<float> embedding(rowBegin, rowBegin + embeddingDimension);
+				normalizeInPlace(embedding);
+				embeddings.push_back(std::move(embedding));
+			}
 
-			std::vector<float> embedding(
-					outputData,
-					outputData + embeddingDimension
-					);
-
-			normalizeInPlace(embedding);
-
-			return embedding;
+			return embeddings;
 		}
 
 		if (outputShape.size() == 3) {
-			if (outputShape[0] != 1 || outputShape[1] <= 0 || outputShape[2] <= 0) {
-				throw std::runtime_error("Expected first ONNX output to have shape [1, sequence_length, hidden_dimension].");
+			if (outputShape[0] != static_cast<int64_t>(batchSize) || outputShape[1] <= 0 || outputShape[2] <= 0) {
+				throw std::runtime_error("Expected first ONNX output to have shape [batch_size, sequence_length, hidden_dimension].");
 			}
 
-			return meanPoolAndNormalize(
-					outputData,
-					attentionMask,
-					static_cast<std::size_t>(outputShape[1]),
-					static_cast<std::size_t>(outputShape[2])
-					);
+			const std::size_t outputSequenceLength = static_cast<std::size_t>(outputShape[1]);
+			const std::size_t hiddenDimension = static_cast<std::size_t>(outputShape[2]);
+			if(outputSequenceLength > sequenceLength) {
+				throw std::runtime_error("ONNX output sequence length exceeds input sequence length.");
+			}
+
+			std::vector<std::vector<float>> embeddings{};
+			embeddings.reserve(batchSize);
+			for(std::size_t batchIndex = 0; batchIndex < batchSize; ++batchIndex) {
+				embeddings.push_back(meanPoolAndNormalize(
+					outputData + batchIndex * outputSequenceLength * hiddenDimension,
+					attentionMask.data() + batchIndex * sequenceLength,
+					outputSequenceLength,
+					hiddenDimension
+				));
+			}
+
+			return embeddings;
 		}
 
 		throw std::runtime_error(
-				"Expected first ONNX output to have shape [1, embedding_dimension] "
-				"or [1, sequence_length, hidden_dimension]."
+				"Expected first ONNX output to have shape [batch_size, embedding_dimension] "
+				"or [batch_size, sequence_length, hidden_dimension]."
 				);
 	}
 
 	std::vector<float> OnnxTextEmbedder::embedFunctionName(std::string_view functionName) const {
 		return embedText(normalizeFunctionName(functionName));
+	}
+
+	std::vector<std::vector<float>> OnnxTextEmbedder::embedFunctionNames(
+		const std::vector<std::string_view>& functionNames
+	) const {
+		std::vector<std::string> normalizedNames{};
+		normalizedNames.reserve(functionNames.size());
+		std::vector<std::string_view> normalizedViews{};
+		normalizedViews.reserve(functionNames.size());
+
+		for(std::string_view functionName : functionNames) {
+			normalizedNames.push_back(normalizeFunctionName(functionName));
+			normalizedViews.push_back(normalizedNames.back());
+		}
+
+		return embedTexts(normalizedViews);
 	}
 
 	std::size_t OnnxTextEmbedder::maxSequenceLength() const {
