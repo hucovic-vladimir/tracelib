@@ -1,8 +1,8 @@
 #pragma once
 
 #include <tracelib/apted/common.hpp>
+#include <tracelib/apted/modelWrappers/onnxNliDeberta.hpp>
 #include <tracelib/callingContextTree.hpp>
-#include <tracelib/nliDeberta.hpp>
 
 #include <cstddef>
 #include <memory>
@@ -21,11 +21,11 @@ struct SemanticUpdateCostModelConfig {
 };
 
 unsigned long computeSemanticUpdateCost(
-	const tracelib::NliPrediction& prediction,
+	const tracelib::NLIPrediction& prediction,
 	SemanticUpdateCostModelConfig config = {}
 );
 
-namespace semantic_update_cost_detail {
+namespace semanticUpdateCostDetail {
 
 struct SemanticNamePair {
 	std::string first;
@@ -43,12 +43,12 @@ struct SemanticNamePairHash {
 class LazySemanticUpdateCostCache {
 public:
 	LazySemanticUpdateCostCache(
-		tracelib::OnnxNliDeberta& nliModel,
+		tracelib::ONNXNLIDeberta& nliModel,
 		SemanticUpdateCostModelConfig config = {}
 	);
 
 	LazySemanticUpdateCostCache(
-		std::shared_ptr<tracelib::OnnxNliDeberta> nliModel,
+		std::shared_ptr<tracelib::ONNXNLIDeberta> nliModel,
 		SemanticUpdateCostModelConfig config = {}
 	);
 
@@ -57,11 +57,11 @@ public:
 private:
 	std::string normalizedName(std::string_view name);
 
-	std::shared_ptr<tracelib::OnnxNliDeberta> ownedNliModel_{};
-	tracelib::OnnxNliDeberta* nliModel_ = nullptr;
-	SemanticUpdateCostModelConfig config_{};
-	std::unordered_map<std::string, std::string> normalizedNames_{};
-	std::unordered_map<SemanticNamePair, unsigned long, SemanticNamePairHash> updateCosts_{};
+	std::shared_ptr<tracelib::ONNXNLIDeberta> ownedNliModel{};
+	tracelib::ONNXNLIDeberta* nliModelPtr = nullptr;
+	SemanticUpdateCostModelConfig config{};
+	std::unordered_map<std::string, std::string> normalizedNames{};
+	std::unordered_map<SemanticNamePair, unsigned long, SemanticNamePairHash> updateCosts{};
 };
 
 template <class CachePtr>
@@ -79,24 +79,24 @@ auto makeLazySemanticAptedCostModel(CachePtr updateCosts, unsigned long insertDe
 	};
 }
 
-} // namespace semantic_update_cost_detail
+} // namespace semanticUpdateCostDetail
 
 template <class NodeData>
 auto makeSemanticUpdateCostModel(
 	CCTree<NodeData>& leftTree,
 	CCTree<NodeData>& rightTree,
-	tracelib::OnnxNliDeberta& nliModel,
+	tracelib::ONNXNLIDeberta& nliModel,
 	SemanticUpdateCostModelConfig config = {}
 ) {
 	const unsigned long insertDeleteCost = config.insertDeleteCost;
 	(void)leftTree;
 	(void)rightTree;
-	auto updateCosts = std::make_shared<semantic_update_cost_detail::LazySemanticUpdateCostCache>(
+	auto updateCosts = std::make_shared<semanticUpdateCostDetail::LazySemanticUpdateCostCache>(
 		nliModel,
 		config
 	);
 
-	return semantic_update_cost_detail::makeLazySemanticAptedCostModel(std::move(updateCosts), insertDeleteCost);
+	return semanticUpdateCostDetail::makeLazySemanticAptedCostModel(std::move(updateCosts), insertDeleteCost);
 }
 
 template <class NodeData>
@@ -110,15 +110,15 @@ auto makeSemanticUpdateCostModel(
 	const unsigned long insertDeleteCost = config.insertDeleteCost;
 	(void)leftTree;
 	(void)rightTree;
-	auto nliModel = std::make_shared<tracelib::OnnxNliDeberta>(
+	auto nliModel = std::make_shared<tracelib::ONNXNLIDeberta>(
 		modelPath,
 		tokenizerPath,
 		config.maxSequenceLength
 	);
-	auto updateCosts = std::make_shared<semantic_update_cost_detail::LazySemanticUpdateCostCache>(
+	auto updateCosts = std::make_shared<semanticUpdateCostDetail::LazySemanticUpdateCostCache>(
 		std::move(nliModel),
 		config
 	);
 
-	return semantic_update_cost_detail::makeLazySemanticAptedCostModel(std::move(updateCosts), insertDeleteCost);
+	return semanticUpdateCostDetail::makeLazySemanticAptedCostModel(std::move(updateCosts), insertDeleteCost);
 }

@@ -8,7 +8,7 @@
 
 #include <tracelib/apted/common.hpp>
 
-namespace apted_detail {
+namespace aptedDetail {
 
 // Encoded strategy table for full APTED all-path strategy.
 // - Sign encodes LEFT path (< 0 means LEFT, > 0 means RIGHT/INNER)
@@ -120,6 +120,6 @@ inline EncodedAptedPathDescriptor decodeAptedPathDescriptor(
 	return descriptor;
 }
 
-} // namespace apted_detail
+} // namespace aptedDetail
 
 #endif // TRACELIB_APTED_STRATEGY_TABLE_HPP

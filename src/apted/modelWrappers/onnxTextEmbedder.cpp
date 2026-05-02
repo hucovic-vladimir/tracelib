@@ -1,12 +1,13 @@
-#include "tracelib/functionNameEmbedding.hpp"
+#include "tracelib/apted/modelWrappers/onnxTextEmbedder.hpp"
 
-#include "tracelib/detail/onnxTextRuntime.hpp"
+#include "tracelib/apted/modelWrappers/detail/onnxTextRuntime.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <numeric>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 namespace tracelib {
@@ -123,11 +124,56 @@ namespace tracelib {
 			normalizeInPlace(embedding);
 			return embedding;
 		}
+
+		std::vector<float> clsPoolAndNormalize(
+				const float* tokenEmbeddings,
+				std::size_t hiddenDimension
+				) {
+			std::vector<float> embedding(tokenEmbeddings, tokenEmbeddings + hiddenDimension);
+			normalizeInPlace(embedding);
+			return embedding;
+		}
+
+		int findOutputIndex(const std::vector<std::string>& outputNames, std::string_view outputName) {
+			for(std::size_t index = 0; index < outputNames.size(); ++index) {
+				if(outputNames[index] == outputName) {
+					return static_cast<int>(index);
+				}
+			}
+			return -1;
+		}
+
+		std::size_t trimTrailingPadding(const std::vector<int32_t>& tokenIds, int64_t padTokenId) {
+			std::size_t tokenCount = tokenIds.size();
+			while(tokenCount > 0 && static_cast<int64_t>(tokenIds[tokenCount - 1]) == padTokenId) {
+				--tokenCount;
+			}
+			return tokenCount;
+		}
+
+		std::vector<int64_t> makePaddedInputIds(
+				const std::vector<int32_t>& tokenIds,
+				std::size_t maxSequenceLength,
+				int64_t padTokenId
+				) {
+			std::vector<int64_t> inputIds(maxSequenceLength, padTokenId);
+			const std::size_t count = std::min(tokenIds.size(), maxSequenceLength);
+			for(std::size_t index = 0; index < count; ++index) {
+				inputIds[index] = static_cast<int64_t>(tokenIds[index]);
+			}
+			return inputIds;
+		}
 	}
 
-	struct OnnxTextEmbedder::Impl {
-		Impl(std::string modelPath, std::string tokenizerPath, std::size_t maxSequenceLength)
+	struct ONNXTextEmbedder::Impl {
+		Impl(
+			std::string modelPath,
+			std::string tokenizerPath,
+			std::size_t maxSequenceLength,
+			EmbeddingPooling pooling
+		)
 			: maxSequenceLength(maxSequenceLength),
+			pooling(pooling),
 			runtime(std::move(modelPath), std::move(tokenizerPath), "tracelib_onnx_text_embedder") {
 				if (this->maxSequenceLength == 0) {
 					throw std::invalid_argument("maxSequenceLength must be greater than zero.");
@@ -135,27 +181,34 @@ namespace tracelib {
 			}
 
 		std::size_t maxSequenceLength;
-		detail::OnnxTextRuntime runtime;
+		EmbeddingPooling pooling;
+		detail::ONNXTextRuntime runtime;
 	};
 
-	OnnxTextEmbedder::OnnxTextEmbedder(
+	ONNXTextEmbedder::ONNXTextEmbedder(
 			std::string modelPath,
 			std::string tokenizerPath,
-			std::size_t maxSequenceLength
-			) : impl(std::make_unique<Impl>(std::move(modelPath), std::move(tokenizerPath), maxSequenceLength)) {}
+			std::size_t maxSequenceLength,
+			EmbeddingPooling pooling
+			) : impl(std::make_unique<Impl>(
+				std::move(modelPath),
+				std::move(tokenizerPath),
+				maxSequenceLength,
+				pooling
+			)) {}
 
-	OnnxTextEmbedder::~OnnxTextEmbedder() = default;
+	ONNXTextEmbedder::~ONNXTextEmbedder() = default;
 
-	OnnxTextEmbedder::OnnxTextEmbedder(OnnxTextEmbedder&&) noexcept = default;
+	ONNXTextEmbedder::ONNXTextEmbedder(ONNXTextEmbedder&&) noexcept = default;
 
-	OnnxTextEmbedder& OnnxTextEmbedder::operator=(OnnxTextEmbedder&&) noexcept = default;
+	ONNXTextEmbedder& ONNXTextEmbedder::operator=(ONNXTextEmbedder&&) noexcept = default;
 
-	std::vector<float> OnnxTextEmbedder::embedText(std::string_view text) const {
+	std::vector<float> ONNXTextEmbedder::embedText(std::string_view text) const {
 		std::vector<std::string_view> texts{text};
 		return embedTexts(texts).front();
 	}
 
-	std::vector<std::vector<float>> OnnxTextEmbedder::embedTexts(const std::vector<std::string_view>& texts) const {
+	std::vector<std::vector<float>> ONNXTextEmbedder::embedTexts(const std::vector<std::string_view>& texts) const {
 		if(texts.empty()) {
 			return {};
 		}
@@ -170,8 +223,13 @@ namespace tracelib {
 
 		for(std::string_view text : texts) {
 			const std::vector<int32_t> tokenIds = impl->runtime.encode(text);
-			std::vector<int64_t> paddedInputIds = detail::makePaddedInputIds(tokenIds, sequenceLength);
-			std::vector<int64_t> paddedAttentionMask = detail::makeAttentionMask(tokenIds.size(), sequenceLength);
+			const std::size_t tokenCount = trimTrailingPadding(tokenIds, impl->runtime.padTokenId());
+			std::vector<int64_t> paddedInputIds = makePaddedInputIds(
+				tokenIds,
+				sequenceLength,
+				impl->runtime.padTokenId()
+			);
+			std::vector<int64_t> paddedAttentionMask = detail::makeAttentionMask(tokenCount, sequenceLength);
 			inputIds.insert(inputIds.end(), paddedInputIds.begin(), paddedInputIds.end());
 			attentionMask.insert(attentionMask.end(), paddedAttentionMask.begin(), paddedAttentionMask.end());
 		}
@@ -182,11 +240,23 @@ namespace tracelib {
 			{"token_type_ids", &tokenTypeIds, batchSize, sequenceLength}
 		});
 
-		const auto shapeInfo = outputs.front().GetTensorTypeAndShapeInfo();
+		const Ort::Value* selectedOutput = &outputs.front();
+		if(impl->pooling == EmbeddingPooling::SentenceEmbedding) {
+			const int sentenceEmbeddingOutputIndex = findOutputIndex(impl->runtime.outputNames(), "sentence_embedding");
+			if(sentenceEmbeddingOutputIndex < 0) {
+				throw std::runtime_error("SentenceEmbedding pooling requires a sentence_embedding ONNX output.");
+			}
+			selectedOutput = &outputs[static_cast<std::size_t>(sentenceEmbeddingOutputIndex)];
+		}
+
+		const auto shapeInfo = selectedOutput->GetTensorTypeAndShapeInfo();
 		const std::vector<int64_t> outputShape = shapeInfo.GetShape();
-		const float* outputData = outputs.front().GetTensorData<float>();
+		const float* outputData = selectedOutput->GetTensorData<float>();
 
 		if (outputShape.size() == 2) {
+			if(impl->pooling == EmbeddingPooling::Cls) {
+				throw std::runtime_error("Cls pooling requires a token embedding ONNX output with shape [batch_size, sequence_length, hidden_dimension].");
+			}
 			if (outputShape[0] != static_cast<int64_t>(batchSize) || outputShape[1] <= 0) {
 				throw std::runtime_error("Expected first ONNX output to have shape [batch_size, embedding_dimension].");
 			}
@@ -205,6 +275,9 @@ namespace tracelib {
 		}
 
 		if (outputShape.size() == 3) {
+			if(impl->pooling == EmbeddingPooling::SentenceEmbedding) {
+				throw std::runtime_error("SentenceEmbedding pooling requires an ONNX output with shape [batch_size, embedding_dimension].");
+			}
 			if (outputShape[0] != static_cast<int64_t>(batchSize) || outputShape[1] <= 0 || outputShape[2] <= 0) {
 				throw std::runtime_error("Expected first ONNX output to have shape [batch_size, sequence_length, hidden_dimension].");
 			}
@@ -218,12 +291,17 @@ namespace tracelib {
 			std::vector<std::vector<float>> embeddings{};
 			embeddings.reserve(batchSize);
 			for(std::size_t batchIndex = 0; batchIndex < batchSize; ++batchIndex) {
-				embeddings.push_back(meanPoolAndNormalize(
-					outputData + batchIndex * outputSequenceLength * hiddenDimension,
-					attentionMask.data() + batchIndex * sequenceLength,
-					outputSequenceLength,
-					hiddenDimension
-				));
+				const float* batchTokenEmbeddings = outputData + batchIndex * outputSequenceLength * hiddenDimension;
+				if(impl->pooling == EmbeddingPooling::Cls) {
+					embeddings.push_back(clsPoolAndNormalize(batchTokenEmbeddings, hiddenDimension));
+				} else {
+					embeddings.push_back(meanPoolAndNormalize(
+						batchTokenEmbeddings,
+						attentionMask.data() + batchIndex * sequenceLength,
+						outputSequenceLength,
+						hiddenDimension
+					));
+				}
 			}
 
 			return embeddings;
@@ -235,11 +313,11 @@ namespace tracelib {
 				);
 	}
 
-	std::vector<float> OnnxTextEmbedder::embedFunctionName(std::string_view functionName) const {
+	std::vector<float> ONNXTextEmbedder::embedFunctionName(std::string_view functionName) const {
 		return embedText(normalizeFunctionName(functionName));
 	}
 
-	std::vector<std::vector<float>> OnnxTextEmbedder::embedFunctionNames(
+	std::vector<std::vector<float>> ONNXTextEmbedder::embedFunctionNames(
 		const std::vector<std::string_view>& functionNames
 	) const {
 		std::vector<std::string> normalizedNames{};
@@ -255,19 +333,23 @@ namespace tracelib {
 		return embedTexts(normalizedViews);
 	}
 
-	std::size_t OnnxTextEmbedder::maxSequenceLength() const {
+	std::size_t ONNXTextEmbedder::maxSequenceLength() const {
 		return impl->maxSequenceLength;
 	}
 
-	const std::vector<std::string>& OnnxTextEmbedder::inputNames() const {
+	EmbeddingPooling ONNXTextEmbedder::pooling() const {
+		return impl->pooling;
+	}
+
+	const std::vector<std::string>& ONNXTextEmbedder::inputNames() const {
 		return impl->runtime.inputNames();
 	}
 
-	const std::vector<std::string>& OnnxTextEmbedder::outputNames() const {
+	const std::vector<std::string>& ONNXTextEmbedder::outputNames() const {
 		return impl->runtime.outputNames();
 	}
 
-	std::string OnnxTextEmbedder::normalizeFunctionName(std::string_view functionName) {
+	std::string ONNXTextEmbedder::normalizeFunctionName(std::string_view functionName) {
 		std::string normalized;
 		normalized.reserve(functionName.size() + 8);
 

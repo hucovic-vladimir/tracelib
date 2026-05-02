@@ -8,10 +8,10 @@
 #include <vector>
 
 #include <tracelib/apted/common.hpp>
-#include <tracelib/apted/strategy_table.hpp>
-#include <tracelib/apted/boundary_path_indexer.hpp>
+#include <tracelib/apted/strategyTable.hpp>
+#include <tracelib/apted/boundaryPathIndexer.hpp>
 
-namespace apted_detail {
+namespace aptedDetail {
 
 template <class StrategyCost>
 struct AptedStrategyRowPool {
@@ -46,7 +46,7 @@ struct AptedStrategyRowPool {
 // - temporary cost rows are released early and reused for unrelated subtrees
 //   to reduce peak memory during strategy computation
 template <class NodeData>
-EncodedAptedStrategyTable computeOptStrategy_postL(
+EncodedAptedStrategyTable computeOptStrategyPostL(
 	const BoundaryPathIndexer<NodeData>& leftIndexer,
 	const BoundaryPathIndexer<NodeData>& rightIndexer
 ) {
@@ -74,17 +74,17 @@ EncodedAptedStrategyTable computeOptStrategy_postL(
 	const int pathIdOffset = size1;
 
 	for(int vPostL = 0; vPostL < size1; ++vPostL) {
-		const int vPreL = leftIndexer.postL_to_preL[vPostL];
+		const int vPreL = leftIndexer.postLToPreL[vPostL];
 		const bool isLeafV = leftIndexer.isLeaf(vPreL);
 		const int parentVPreL = leftIndexer.parents[vPreL];
-		const int parentVPostL = parentVPreL >= 0 ? leftIndexer.preL_to_postL[parentVPreL] : -1;
+		const int parentVPostL = parentVPreL >= 0 ? leftIndexer.preLToPostL[parentVPreL] : -1;
 
 		const int sizeV = leftIndexer.sizes[vPreL];
-		const int leftPathVLeafPreL = leftIndexer.preR_to_preL[leftIndexer.preL_to_preR[vPreL] + sizeV - 1];
+		const int leftPathVLeafPreL = leftIndexer.preRToPreL[leftIndexer.preLToPreR[vPreL] + sizeV - 1];
 		const int rightPathVLeafPreL = vPreL + sizeV - 1;
-		const StrategyCost krSumV = static_cast<StrategyCost>(leftIndexer.preL_to_kr_sum[vPreL]);
-		const StrategyCost revKrSumV = static_cast<StrategyCost>(leftIndexer.preL_to_rev_kr_sum[vPreL]);
-		const StrategyCost descSumV = static_cast<StrategyCost>(leftIndexer.preL_to_desc_sum[vPreL]);
+		const StrategyCost krSumV = static_cast<StrategyCost>(leftIndexer.preLToKrSum[vPreL]);
+		const StrategyCost revKrSumV = static_cast<StrategyCost>(leftIndexer.preLToRevKrSum[vPreL]);
+		const StrategyCost descSumV = static_cast<StrategyCost>(leftIndexer.preLToDescSum[vPreL]);
 
 		int* strategyRowV = strategy.rowData(vPreL);
 
@@ -93,7 +93,7 @@ EncodedAptedStrategyTable computeOptStrategy_postL(
 		// entry is overwritten with a final encoded path id for (v, w).
 		if(isLeafV) {
 			for(int i = 0; i < size2; ++i) {
-				const int rightPreL = rightIndexer.postL_to_preL[i];
+				const int rightPreL = rightIndexer.postLToPreL[i];
 				strategyRowV[rightPreL] = vPreL;
 			}
 		}
@@ -131,9 +131,9 @@ EncodedAptedStrategyTable computeOptStrategy_postL(
 		std::fill(cost2Path.begin(), cost2Path.end(), 0);
 
 		for(int wPostL = 0; wPostL < size2; ++wPostL) {
-			const int wPreL = rightIndexer.postL_to_preL[wPostL];
+			const int wPreL = rightIndexer.postLToPreL[wPostL];
 			const int parentWPreL = rightIndexer.parents[wPreL];
-			const int parentWPostL = parentWPreL >= 0 ? rightIndexer.preL_to_postL[parentWPreL] : -1;
+			const int parentWPostL = parentWPreL >= 0 ? rightIndexer.preLToPostL[parentWPreL] : -1;
 			const int sizeW = rightIndexer.sizes[wPreL];
 
 			if(rightIndexer.isLeaf(wPreL)) {
@@ -150,25 +150,25 @@ EncodedAptedStrategyTable computeOptStrategy_postL(
 				minCost = static_cast<StrategyCost>(std::max(sizeV, sizeW));
 			}
 			else {
-				StrategyCost tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preL_to_kr_sum[wPreL]) + (*costLRowV)[wPostL];
+				StrategyCost tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preLToKrSum[wPreL]) + (*costLRowV)[wPostL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
 					strategyPath = encodeAptedPathId(leftPathVLeafPreL, PathType::LEFT, Side::IN_F, pathIdOffset);
 				}
 
-				tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preL_to_rev_kr_sum[wPreL]) + (*costRRowV)[wPostL];
+				tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preLToRevKrSum[wPreL]) + (*costRRowV)[wPostL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
 					strategyPath = encodeAptedPathId(rightPathVLeafPreL, PathType::RIGHT, Side::IN_F, pathIdOffset);
 				}
 
-				tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preL_to_desc_sum[wPreL]) + (*costIRowV)[wPostL];
+				tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preLToDescSum[wPreL]) + (*costIRowV)[wPostL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
 					strategyPath = encodeAptedPathId(strategyRowV[wPreL], PathType::INNER, Side::IN_F, pathIdOffset);
 				}
 
-				const int leftPathWLeafPreL = rightIndexer.preR_to_preL[rightIndexer.preL_to_preR[wPreL] + sizeW - 1];
+				const int leftPathWLeafPreL = rightIndexer.preRToPreL[rightIndexer.preLToPreR[wPreL] + sizeW - 1];
 				tmpCost = static_cast<StrategyCost>(sizeW) * krSumV + cost2L[wPostL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
@@ -196,11 +196,11 @@ EncodedAptedStrategyTable computeOptStrategy_postL(
 					(*costIRowParentV)[wPostL] = tmpCost;
 					strategyRowParentV[wPreL] = strategyRowV[wPreL];
 				}
-				if(leftIndexer.nodeType_R[vPreL]) {
+				if(leftIndexer.nodeTypeR[vPreL]) {
 					(*costIRowParentV)[wPostL] += (*costRRowParentV)[wPostL];
 					(*costRRowParentV)[wPostL] += (*costRRowV)[wPostL] - minCost;
 				}
-				if(leftIndexer.nodeType_L[vPreL]) {
+				if(leftIndexer.nodeTypeL[vPreL]) {
 					(*costLRowParentV)[wPostL] += (*costLRowV)[wPostL];
 				}
 				else {
@@ -215,11 +215,11 @@ EncodedAptedStrategyTable computeOptStrategy_postL(
 					cost2I[parentWPostL] = tmpCost;
 					cost2Path[parentWPostL] = cost2Path[wPostL];
 				}
-				if(rightIndexer.nodeType_R[wPreL]) {
+				if(rightIndexer.nodeTypeR[wPreL]) {
 					cost2I[parentWPostL] += cost2R[parentWPostL];
 					cost2R[parentWPostL] += cost2R[wPostL] - minCost;
 				}
-				if(rightIndexer.nodeType_L[wPreL]) {
+				if(rightIndexer.nodeTypeL[wPreL]) {
 					cost2L[parentWPostL] += cost2L[wPostL];
 				}
 				else {
@@ -243,7 +243,7 @@ EncodedAptedStrategyTable computeOptStrategy_postL(
 }
 
 template <class NodeData>
-EncodedAptedStrategyTable computeOptStrategy_postR(
+EncodedAptedStrategyTable computeOptStrategyPostR(
 	const BoundaryPathIndexer<NodeData>& leftIndexer,
 	const BoundaryPathIndexer<NodeData>& rightIndexer
 ) {
@@ -274,11 +274,11 @@ EncodedAptedStrategyTable computeOptStrategy_postR(
 		const bool isLeafV = leftIndexer.isLeaf(vPreL);
 		const int parentVPreL = leftIndexer.parents[vPreL];
 		const int sizeV = leftIndexer.sizes[vPreL];
-		const int leftPathVLeafPreL = leftIndexer.preR_to_preL[leftIndexer.preL_to_preR[vPreL] + sizeV - 1];
+		const int leftPathVLeafPreL = leftIndexer.preRToPreL[leftIndexer.preLToPreR[vPreL] + sizeV - 1];
 		const int rightPathVLeafPreL = vPreL + sizeV - 1;
-		const StrategyCost krSumV = static_cast<StrategyCost>(leftIndexer.preL_to_kr_sum[vPreL]);
-		const StrategyCost revKrSumV = static_cast<StrategyCost>(leftIndexer.preL_to_rev_kr_sum[vPreL]);
-		const StrategyCost descSumV = static_cast<StrategyCost>(leftIndexer.preL_to_desc_sum[vPreL]);
+		const StrategyCost krSumV = static_cast<StrategyCost>(leftIndexer.preLToKrSum[vPreL]);
+		const StrategyCost revKrSumV = static_cast<StrategyCost>(leftIndexer.preLToRevKrSum[vPreL]);
+		const StrategyCost descSumV = static_cast<StrategyCost>(leftIndexer.preLToDescSum[vPreL]);
 
 		int* strategyRowV = strategy.rowData(vPreL);
 
@@ -335,25 +335,25 @@ EncodedAptedStrategyTable computeOptStrategy_postR(
 				minCost = static_cast<StrategyCost>(std::max(sizeV, sizeW));
 			}
 			else {
-				StrategyCost tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preL_to_kr_sum[wPreL]) + (*costLRowV)[wPreL];
+				StrategyCost tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preLToKrSum[wPreL]) + (*costLRowV)[wPreL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
 					strategyPath = encodeAptedPathId(leftPathVLeafPreL, PathType::LEFT, Side::IN_F, pathIdOffset);
 				}
 
-				tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preL_to_rev_kr_sum[wPreL]) + (*costRRowV)[wPreL];
+				tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preLToRevKrSum[wPreL]) + (*costRRowV)[wPreL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
 					strategyPath = encodeAptedPathId(rightPathVLeafPreL, PathType::RIGHT, Side::IN_F, pathIdOffset);
 				}
 
-				tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preL_to_desc_sum[wPreL]) + (*costIRowV)[wPreL];
+				tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preLToDescSum[wPreL]) + (*costIRowV)[wPreL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
 					strategyPath = encodeAptedPathId(strategyRowV[wPreL], PathType::INNER, Side::IN_F, pathIdOffset);
 				}
 
-				const int leftPathWLeafPreL = rightIndexer.preR_to_preL[rightIndexer.preL_to_preR[wPreL] + sizeW - 1];
+				const int leftPathWLeafPreL = rightIndexer.preRToPreL[rightIndexer.preLToPreR[wPreL] + sizeW - 1];
 				tmpCost = static_cast<StrategyCost>(sizeW) * krSumV + cost2L[wPreL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
@@ -381,11 +381,11 @@ EncodedAptedStrategyTable computeOptStrategy_postR(
 					(*costIRowParentV)[wPreL] = tmpCost;
 					strategyRowParentV[wPreL] = strategyRowV[wPreL];
 				}
-				if(leftIndexer.nodeType_L[vPreL]) {
+				if(leftIndexer.nodeTypeL[vPreL]) {
 					(*costIRowParentV)[wPreL] += (*costLRowParentV)[wPreL];
 					(*costLRowParentV)[wPreL] += (*costLRowV)[wPreL] - minCost;
 				}
-				if(leftIndexer.nodeType_R[vPreL]) {
+				if(leftIndexer.nodeTypeR[vPreL]) {
 					(*costRRowParentV)[wPreL] += (*costRRowV)[wPreL];
 				}
 				else {
@@ -401,11 +401,11 @@ EncodedAptedStrategyTable computeOptStrategy_postR(
 					cost2I[parentWPreL] = tmpCost;
 					cost2Path[parentWPreL] = cost2Path[wPreL];
 				}
-				if(rightIndexer.nodeType_L[wPreL]) {
+				if(rightIndexer.nodeTypeL[wPreL]) {
 					cost2I[parentWPreL] += cost2L[parentWPreL];
 					cost2L[parentWPreL] += cost2L[wPreL] - minCost;
 				}
-				if(rightIndexer.nodeType_R[wPreL]) {
+				if(rightIndexer.nodeTypeR[wPreL]) {
 					cost2R[parentWPreL] += cost2R[wPreL];
 				}
 				else {
@@ -427,16 +427,16 @@ EncodedAptedStrategyTable computeOptStrategy_postR(
 }
 
 template <class NodeData>
-EncodedAptedStrategyTable computeOptStrategy_allPaths(
+EncodedAptedStrategyTable computeOptStrategyAllPaths(
 	const BoundaryPathIndexer<NodeData>& leftIndexer,
 	const BoundaryPathIndexer<NodeData>& rightIndexer
 ) {
 	// Heuristic from APTED (Section 5.3): use postL strategy when the tree has
 	// fewer leftmost-child leaves than rightmost-child leaves, otherwise postR.
 	if(leftIndexer.lchl < leftIndexer.rchl) {
-		return computeOptStrategy_postL(leftIndexer, rightIndexer);
+		return computeOptStrategyPostL(leftIndexer, rightIndexer);
 	}
-	return computeOptStrategy_postR(leftIndexer, rightIndexer);
+	return computeOptStrategyPostR(leftIndexer, rightIndexer);
 }
 
 
@@ -449,8 +449,8 @@ public:
 		CCTree<NodeData>& right,
 		const CostModel& costModel
 	) :
-		leftRootIndexer_(*left.getActualRootNode(), costModel),
-		rightRootIndexer_(*right.getActualRootNode(), costModel) {
+		leftRootIndexer(*left.getActualRootNode(), costModel),
+		rightRootIndexer(*right.getActualRootNode(), costModel) {
 	}
 
 	StrategyComputation(const StrategyComputation&) = delete;
@@ -459,12 +459,12 @@ public:
 	StrategyComputation& operator=(StrategyComputation&&) = delete;
 
 	EncodedAptedStrategyTable getOptimalStrategy() {
-		return computeOptStrategy_allPaths(leftRootIndexer_, rightRootIndexer_);
+		return computeOptStrategyAllPaths(leftRootIndexer, rightRootIndexer);
 	}
 
 private:
-	BoundaryPathIndexer<NodeData> leftRootIndexer_;
-	BoundaryPathIndexer<NodeData> rightRootIndexer_;
+	BoundaryPathIndexer<NodeData> leftRootIndexer;
+	BoundaryPathIndexer<NodeData> rightRootIndexer;
 };
 
 template <class NodeData, class CostModel>
@@ -482,6 +482,6 @@ EncodedAptedStrategyTable getOptimalStrategyAllPaths(CCTree<NodeData>& F, CCTree
 	return getOptimalStrategyAllPaths(F, G, unitCostModel);
 }
 
-} // namespace apted_detail
+} // namespace aptedDetail
 
 #endif // TRACELIB_APTED_STRATEGY_COMPUTATION_HPP

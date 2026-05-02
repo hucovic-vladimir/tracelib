@@ -6,16 +6,18 @@
 #include <concepts>
 #include <cstddef>
 #include <functional>
+#include <string_view>
 #include <type_traits>
+#include <unordered_map>
 
 template<class NodeData>
 using EditOperation = Operation<CCTNode<NodeData>>;
 
 template<class InsertCostFn, class DeleteCostFn, class UpdateCostFn>
 struct AptedCostModel {
-	InsertCostFn insert_cost;
-	DeleteCostFn delete_cost;
-	UpdateCostFn update_cost;
+	InsertCostFn insertCost;
+	DeleteCostFn deleteCost;
+	UpdateCostFn updateCost;
 };
 
 template<class InsertCostFn, class DeleteCostFn, class UpdateCostFn>
@@ -27,9 +29,9 @@ concept AptedCostModelFor = requires(
 	const CCTNode<NodeData>& left,
 	const CCTNode<NodeData>& right
 ) {
-	{ std::invoke(costModel.insert_cost, right) } -> std::convertible_to<unsigned long>;
-	{ std::invoke(costModel.delete_cost, left) } -> std::convertible_to<unsigned long>;
-	{ std::invoke(costModel.update_cost, left, right) } -> std::convertible_to<unsigned long>;
+	{ std::invoke(costModel.insertCost, right) } -> std::convertible_to<unsigned long>;
+	{ std::invoke(costModel.deleteCost, left) } -> std::convertible_to<unsigned long>;
+	{ std::invoke(costModel.updateCost, left, right) } -> std::convertible_to<unsigned long>;
 };
 
 template <class NodeData>
@@ -38,6 +40,31 @@ inline bool sameNodeLabel(const CCTNode<NodeData>& left, const CCTNode<NodeData>
 		return left.functionNameId == right.functionNameId;
 	}
 	return left.functionName == right.functionName;
+}
+
+template <class NodeData>
+void assignFunctionNameIds(
+	CCTree<NodeData>& leftTree,
+	CCTree<NodeData>& rightTree
+) {
+	std::unordered_map<std::string_view, unsigned int> idsByName{};
+	unsigned int nextId = 1U;
+	auto assignTree = [&](CCTree<NodeData>& tree) {
+		for(auto it = tree.preOrderBegin(); it != tree.preOrderEnd(); ++it) {
+			CCTNode<NodeData>* node = *it;
+			if(node == nullptr) {
+				continue;
+			}
+			const std::string_view name{node->functionName};
+			auto [found, inserted] = idsByName.emplace(name, nextId);
+			if(inserted) {
+				++nextId;
+			}
+			node->functionNameId = found->second;
+		}
+	};
+	assignTree(leftTree);
+	assignTree(rightTree);
 }
 
 inline constexpr auto aptedUnitInsertCost = [](const auto&) -> unsigned long {
@@ -75,7 +102,7 @@ enum class PathType {
 	INNER
 };
 
-namespace apted_detail {
+namespace aptedDetail {
 
 template <class NodeData, class CostModel>
 unsigned long costInsert(const CostModel& costModel, const CCTNode<NodeData>& node) {
@@ -84,7 +111,7 @@ unsigned long costInsert(const CostModel& costModel, const CCTNode<NodeData>& no
 		(void)node;
 		return 1UL;
 	}
-	return static_cast<unsigned long>(std::invoke(costModel.insert_cost, node));
+	return static_cast<unsigned long>(std::invoke(costModel.insertCost, node));
 }
 
 template <class NodeData, class CostModel>
@@ -94,7 +121,7 @@ unsigned long costDelete(const CostModel& costModel, const CCTNode<NodeData>& no
 		(void)node;
 		return 1UL;
 	}
-	return static_cast<unsigned long>(std::invoke(costModel.delete_cost, node));
+	return static_cast<unsigned long>(std::invoke(costModel.deleteCost, node));
 }
 
 template <class NodeData, class CostModel>
@@ -103,7 +130,7 @@ unsigned long costMatch(const CostModel& costModel, const CCTNode<NodeData>& lef
 		(void)costModel;
 		return sameNodeLabel(left, right) ? 0UL : 1UL;
 	}
-	return static_cast<unsigned long>(std::invoke(costModel.update_cost, left, right));
+	return static_cast<unsigned long>(std::invoke(costModel.updateCost, left, right));
 }
 
 // Java APTED keeps the global delta table in the original (F x G) orientation
@@ -129,6 +156,6 @@ unsigned long orientedMatchCost(
 	return treesSwapped ? costMatch(costModel, right, left) : costMatch(costModel, left, right);
 }
 
-} // namespace apted_detail
+} // namespace aptedDetail
 
 #endif // TRACELIB_APTED_COMMON_HPP

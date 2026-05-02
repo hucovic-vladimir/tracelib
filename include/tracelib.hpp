@@ -12,10 +12,11 @@
 #include "tracelib/callGraph.hpp"
 #include "tracelib/callingContextTree.hpp"
 #include "tracelib/builder.hpp"
-#include "tracelib/apTed.hpp"
-#include "tracelib/nliDeberta.hpp"
+#include "tracelib/apted.hpp"
 #ifdef TRACELIB_ENABLE_EMBEDDINGS
-#include "tracelib/semanticUpdateCost.hpp"
+#include "tracelib/apted/modelWrappers/onnxTextEmbedder.hpp"
+#include "tracelib/apted/modelWrappers/onnxNliDeberta.hpp"
+#include "tracelib/apted/modelWrappers/onnxStsCrossEncoder.hpp"
 #endif
 
 #endif //TRACELIB_HPP

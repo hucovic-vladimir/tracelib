@@ -8,19 +8,26 @@
 
 namespace tracelib {
 
-class OnnxTextEmbedder {
+enum class EmbeddingPooling {
+    Mean,
+    Cls,
+    SentenceEmbedding
+};
+
+class ONNXTextEmbedder {
 public:
-    explicit OnnxTextEmbedder(
+    explicit ONNXTextEmbedder(
         std::string modelPath,
         std::string tokenizerPath,
-        std::size_t maxSequenceLength = 32
+        std::size_t maxSequenceLength = 32,
+        EmbeddingPooling pooling = EmbeddingPooling::Mean
     );
-    ~OnnxTextEmbedder();
+    ~ONNXTextEmbedder();
 
-    OnnxTextEmbedder(const OnnxTextEmbedder&) = delete;
-    OnnxTextEmbedder& operator=(const OnnxTextEmbedder&) = delete;
-    OnnxTextEmbedder(OnnxTextEmbedder&&) noexcept;
-    OnnxTextEmbedder& operator=(OnnxTextEmbedder&&) noexcept;
+    ONNXTextEmbedder(const ONNXTextEmbedder&) = delete;
+    ONNXTextEmbedder& operator=(const ONNXTextEmbedder&) = delete;
+    ONNXTextEmbedder(ONNXTextEmbedder&&) noexcept;
+    ONNXTextEmbedder& operator=(ONNXTextEmbedder&&) noexcept;
 
     std::vector<float> embedText(std::string_view text) const;
     std::vector<std::vector<float>> embedTexts(const std::vector<std::string_view>& texts) const;
@@ -28,6 +35,7 @@ public:
     std::vector<std::vector<float>> embedFunctionNames(const std::vector<std::string_view>& functionNames) const;
 
     std::size_t maxSequenceLength() const;
+    EmbeddingPooling pooling() const;
     const std::vector<std::string>& inputNames() const;
     const std::vector<std::string>& outputNames() const;
 

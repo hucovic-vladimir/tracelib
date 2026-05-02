@@ -1,4 +1,4 @@
-#include "tracelib/detail/onnxTextRuntime.hpp"
+#include "tracelib/apted/modelWrappers/detail/onnxTextRuntime.hpp"
 
 #include <algorithm>
 #include <array>
@@ -34,6 +34,29 @@ namespace tracelib::detail {
 				}
 			}
 			return nullptr;
+		}
+
+		int64_t detectPadTokenId(tokenizers::Tokenizer& tokenizer) {
+			for (const char* token : {"[PAD]", "<pad>", "<|padding|>"}) {
+				const int32_t id = tokenizer.TokenToId(token);
+				if (id >= 0) {
+					return static_cast<int64_t>(id);
+				}
+			}
+			return 0;
+		}
+
+		std::vector<int64_t> copyAndPad(
+				const std::vector<int32_t>& values,
+				std::size_t maxSequenceLength,
+				int64_t padValue
+				) {
+			std::vector<int64_t> result(maxSequenceLength, padValue);
+			const std::size_t count = std::min(values.size(), maxSequenceLength);
+			for (std::size_t index = 0; index < count; ++index) {
+				result[index] = static_cast<int64_t>(values[index]);
+			}
+			return result;
 		}
 
 	}
@@ -75,7 +98,7 @@ namespace tracelib::detail {
 		return attentionMask;
 	}
 
-	OnnxTextRuntime::OnnxTextRuntime(std::string modelPath, std::string tokenizerPath, std::string logId)
+	ONNXTextRuntime::ONNXTextRuntime(std::string modelPath, std::string tokenizerPath, std::string logId)
 		: tokenizer(tokenizers::Tokenizer::FromBlobJSON(readFile(tokenizerPath))),
 		env(ORT_LOGGING_LEVEL_WARNING, logId.c_str()),
 		sessionOptions(),
@@ -83,6 +106,7 @@ namespace tracelib::detail {
 			if (!tokenizer) {
 				throw std::runtime_error("Failed to construct tokenizer from: " + tokenizerPath);
 			}
+			padTokenIdValue = detectPadTokenId(*tokenizer);
 
 			sessionOptions.SetIntraOpNumThreads(8);
 			sessionOptions.SetGraphOptimizationLevel(GraphOptimizationLevel::ORT_ENABLE_EXTENDED);
@@ -96,7 +120,7 @@ namespace tracelib::detail {
 			}
 		}
 
-	std::vector<int32_t> OnnxTextRuntime::encode(std::string_view text) const {
+	std::vector<int32_t> ONNXTextRuntime::encode(std::string_view text) const {
 		std::vector<int32_t> tokenIds = tokenizer->Encode(std::string{text});
 		if (tokenIds.empty()) {
 			throw std::runtime_error("Tokenizer returned no token ids.");
@@ -104,7 +128,40 @@ namespace tracelib::detail {
 		return tokenIds;
 	}
 
-	std::vector<Ort::Value> OnnxTextRuntime::run(const std::vector<Int64TensorInput>& tensors) const {
+	EncodedTextPair ONNXTextRuntime::encodePair(
+			std::string_view left,
+			std::string_view right,
+			std::size_t maxSequenceLength
+			) const {
+		if (maxSequenceLength == 0) {
+			throw std::invalid_argument("maxSequenceLength must be greater than zero.");
+		}
+
+		tokenizers::TokenizerPairEncoding encoded = tokenizer->EncodePair(std::string{left}, std::string{right});
+		if (encoded.token_ids.empty()) {
+			throw std::runtime_error("Tokenizer returned no token ids for text pair.");
+		}
+		if (!encoded.attention_mask.empty() && encoded.attention_mask.size() != encoded.token_ids.size()) {
+			throw std::runtime_error("Tokenizer returned a pair attention mask with an unexpected length.");
+		}
+		if (!encoded.token_type_ids.empty() && encoded.token_type_ids.size() != encoded.token_ids.size()) {
+			throw std::runtime_error("Tokenizer returned pair token type ids with an unexpected length.");
+		}
+
+		const std::size_t tokenCount = std::min(encoded.token_ids.size(), maxSequenceLength);
+		EncodedTextPair result;
+		result.inputIds = copyAndPad(encoded.token_ids, maxSequenceLength, padTokenIdValue);
+		if (encoded.attention_mask.empty()) {
+			result.attentionMask = makeAttentionMask(tokenCount, maxSequenceLength);
+		} else {
+			result.attentionMask = copyAndPad(encoded.attention_mask, maxSequenceLength, 0);
+		}
+		result.tokenTypeIds = copyAndPad(encoded.token_type_ids, maxSequenceLength, 0);
+		result.hasNativeTokenTypeIds = !encoded.token_type_ids.empty();
+		return result;
+	}
+
+	std::vector<Ort::Value> ONNXTextRuntime::run(const std::vector<Int64TensorInput>& tensors) const {
 		Ort::MemoryInfo memoryInfo = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
 
 		std::vector<const char*> inputNamePointers;
@@ -167,15 +224,19 @@ namespace tracelib::detail {
 		return std::move(outputs);
 	}
 
-	bool OnnxTextRuntime::hasInputName(std::string_view name) const {
+	bool ONNXTextRuntime::hasInputName(std::string_view name) const {
 		return std::find(inputNamesValue.begin(), inputNamesValue.end(), name) != inputNamesValue.end();
 	}
 
-	const std::vector<std::string>& OnnxTextRuntime::inputNames() const {
+	int64_t ONNXTextRuntime::padTokenId() const {
+		return padTokenIdValue;
+	}
+
+	const std::vector<std::string>& ONNXTextRuntime::inputNames() const {
 		return inputNamesValue;
 	}
 
-	const std::vector<std::string>& OnnxTextRuntime::outputNames() const {
+	const std::vector<std::string>& ONNXTextRuntime::outputNames() const {
 		return outputNamesValue;
 	}
 

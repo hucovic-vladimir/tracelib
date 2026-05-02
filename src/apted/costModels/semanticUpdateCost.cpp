@@ -1,6 +1,6 @@
-#include "tracelib/semanticUpdateCost.hpp"
+#include "tracelib/apted/costModels/semanticUpdateCost.hpp"
 
-#include <tracelib/functionNameEmbedding.hpp>
+#include <tracelib/apted/modelWrappers/onnxTextEmbedder.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -16,7 +16,7 @@ float clampProbability(float value) {
 
 } // namespace
 
-namespace semantic_update_cost_detail {
+namespace semanticUpdateCostDetail {
 
 SemanticNamePair::SemanticNamePair(std::string_view leftName, std::string_view rightName) {
 	if(rightName < leftName) {
@@ -41,33 +41,33 @@ std::size_t SemanticNamePairHash::operator()(const SemanticNamePair& pair) const
 }
 
 LazySemanticUpdateCostCache::LazySemanticUpdateCostCache(
-	tracelib::OnnxNliDeberta& nliModel,
+	tracelib::ONNXNLIDeberta& nliModel,
 	SemanticUpdateCostModelConfig config
 ) :
-	nliModel_(&nliModel),
-	config_(config) {}
+	nliModelPtr(&nliModel),
+	config(config) {}
 
 LazySemanticUpdateCostCache::LazySemanticUpdateCostCache(
-	std::shared_ptr<tracelib::OnnxNliDeberta> nliModel,
+	std::shared_ptr<tracelib::ONNXNLIDeberta> nliModel,
 	SemanticUpdateCostModelConfig config
 ) :
-	ownedNliModel_(std::move(nliModel)),
-	nliModel_(ownedNliModel_.get()),
-	config_(config) {
-	if(nliModel_ == nullptr) {
+	ownedNliModel(std::move(nliModel)),
+	nliModelPtr(ownedNliModel.get()),
+	config(config) {
+	if(nliModelPtr == nullptr) {
 		throw std::invalid_argument("Semantic update cost requires a valid NLI model.");
 	}
 }
 
 std::string LazySemanticUpdateCostCache::normalizedName(std::string_view name) {
 	std::string key{name};
-	const auto existing = normalizedNames_.find(key);
-	if(existing != normalizedNames_.end()) {
+	const auto existing = normalizedNames.find(key);
+	if(existing != normalizedNames.end()) {
 		return existing->second;
 	}
 
-	const std::string normalized = tracelib::OnnxTextEmbedder::normalizeFunctionName(key);
-	normalizedNames_.emplace(std::move(key), normalized);
+	const std::string normalized = tracelib::ONNXTextEmbedder::normalizeFunctionName(key);
+	normalizedNames.emplace(std::move(key), normalized);
 	return normalized;
 }
 
@@ -77,8 +77,8 @@ unsigned long LazySemanticUpdateCostCache::updateCost(std::string_view leftName,
 	}
 
 	SemanticNamePair key{leftName, rightName};
-	const auto existing = updateCosts_.find(key);
-	if(existing != updateCosts_.end()) {
+	const auto existing = updateCosts.find(key);
+	if(existing != updateCosts.end()) {
 		return existing->second;
 	}
 
@@ -86,20 +86,20 @@ unsigned long LazySemanticUpdateCostCache::updateCost(std::string_view leftName,
 	const std::string rightNormalized = normalizedName(rightName);
 	unsigned long cost = 0UL;
 	if(leftNormalized != rightNormalized) {
-		if(nliModel_ == nullptr) {
+		if(nliModelPtr == nullptr) {
 			throw std::logic_error("Semantic update cost cache has no NLI model.");
 		}
-		cost = computeSemanticUpdateCost(nliModel_->predict(leftNormalized, rightNormalized), config_);
+		cost = computeSemanticUpdateCost(nliModelPtr->predict(leftNormalized, rightNormalized), config);
 	}
 
-	const auto [costIt, _] = updateCosts_.emplace(std::move(key), cost);
+	const auto [costIt, _] = updateCosts.emplace(std::move(key), cost);
 	return costIt->second;
 }
 
-} // namespace semantic_update_cost_detail
+} // namespace semanticUpdateCostDetail
 
 unsigned long computeSemanticUpdateCost(
-	const tracelib::NliPrediction& prediction,
+	const tracelib::NLIPrediction& prediction,
 	SemanticUpdateCostModelConfig config
 ) {
 	if(config.maxUpdateCost == 0UL) {

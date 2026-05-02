@@ -1,285 +1,16 @@
 #include "callingContextTree.hpp"
 #include <algorithm>
-#include <cmath>
 #include <limits>
-#include <memory>
-#include <numeric>
 #include <optional>
 #include <stdexcept>
-#include <string_view>
 #include <unordered_map>
 
 #include <tracelib/apted/common.hpp>
-#include <tracelib/apted/strategy_table.hpp>
-#include <tracelib/apted/boundary_path_indexer.hpp>
-#include <tracelib/apted/strategy_computation.hpp>
+#include <tracelib/apted/strategyTable.hpp>
+#include <tracelib/apted/boundaryPathIndexer.hpp>
+#include <tracelib/apted/strategyComputation.hpp>
 
-struct LevenshteinFunctionNameCostModelConfig {
-	unsigned long insertDeleteCost = 100UL;
-	unsigned long maxUpdateCost = std::numeric_limits<unsigned long>::max();
-	long double replaceThreshold = 0.5L;
-};
-
-struct PrecomputedFunctionNameUpdateCosts {
-	std::unordered_map<std::string_view, std::size_t> indexByName{};
-	std::vector<unsigned long> values{};
-	std::size_t dimension = 0;
-
-	unsigned long lookupByIndex(std::size_t leftIndex, std::size_t rightIndex) const {
-		return values.at(leftIndex * dimension + rightIndex);
-	}
-};
-
-template <class NodeData>
-void assignFunctionNameIds(
-	CCTree<NodeData>& leftTree,
-	CCTree<NodeData>& rightTree
-) {
-	std::unordered_map<std::string_view, unsigned int> idsByName{};
-	unsigned int nextId = 1U;
-	auto assignTree = [&](CCTree<NodeData>& tree) {
-		for(auto it = tree.preOrderBegin(); it != tree.preOrderEnd(); ++it) {
-			CCTNode<NodeData>* node = *it;
-			if(node == nullptr) {
-				continue;
-			}
-			const std::string_view name{node->functionName};
-			auto [found, inserted] = idsByName.emplace(name, nextId);
-			if(inserted) {
-				++nextId;
-			}
-			node->functionNameId = found->second;
-		}
-	};
-	assignTree(leftTree);
-	assignTree(rightTree);
-}
-
-inline unsigned long computeLevenshteinDistance(std::string_view left, std::string_view right) {
-	if(left.size() > right.size()) {
-		std::swap(left, right);
-	}
-
-	std::vector<unsigned long> previous(right.size() + 1);
-	std::vector<unsigned long> current(right.size() + 1);
-	std::iota(previous.begin(), previous.end(), 0UL);
-
-	for(std::size_t leftIndex = 0; leftIndex < left.size(); ++leftIndex) {
-		current[0] = static_cast<unsigned long>(leftIndex + 1);
-		for(std::size_t rightIndex = 0; rightIndex < right.size(); ++rightIndex) {
-			const unsigned long substitutionCost = left[leftIndex] == right[rightIndex] ? 0UL : 1UL;
-			current[rightIndex + 1] = std::min(
-				{
-					previous[rightIndex + 1] + 1UL,
-					current[rightIndex] + 1UL,
-					previous[rightIndex] + substitutionCost
-				}
-			);
-		}
-		std::swap(previous, current);
-	}
-
-	return previous.back();
-}
-
-inline unsigned long scaleNormalizedNameDistanceCost(
-	unsigned long distance,
-	std::size_t maxLength,
-	unsigned long maxCost
-) {
-	if(distance == 0 || maxLength == 0 || maxCost == 0) {
-		return 0UL;
-	}
-	return (distance * maxCost + static_cast<unsigned long>(maxLength) - 1UL) /
-		static_cast<unsigned long>(maxLength);
-}
-
-inline long double computeRelativeLengthGap(std::size_t leftLength, std::size_t rightLength) {
-	const std::size_t maxLength = std::max(leftLength, rightLength);
-	if(maxLength == 0) {
-		return 0.0L;
-	}
-	const std::size_t minLength = std::min(leftLength, rightLength);
-	return static_cast<long double>(maxLength - minLength) / static_cast<long double>(maxLength);
-}
-
-inline unsigned long computeLevenshteinFunctionNameUpdateCost(
-	std::string_view leftName,
-	std::string_view rightName,
-	LevenshteinFunctionNameCostModelConfig config = {}
-) {
-	const unsigned long insertDeleteCost = config.insertDeleteCost;
-	const unsigned long replacementCost = insertDeleteCost + insertDeleteCost;
-	const unsigned long maxUpdateCost =
-		replacementCost == 0UL ? 0UL : std::min(config.maxUpdateCost, replacementCost - 1UL);
-	const long double replaceThreshold = std::clamp(config.replaceThreshold, 0.0L, 1.0L);
-
-	if(leftName == rightName) {
-		return 0UL;
-	}
-
-	const std::size_t leftLength = leftName.size();
-	const std::size_t rightLength = rightName.size();
-	const std::size_t maxLength = std::max(leftLength, rightLength);
-	const long double lengthGapRatio = computeRelativeLengthGap(leftLength, rightLength);
-	if(lengthGapRatio >= replaceThreshold) {
-		return replacementCost;
-	}
-
-	const unsigned long distance = computeLevenshteinDistance(leftName, rightName);
-	const long double normalizedDistance =
-		maxLength == 0 ? 0.0L : static_cast<long double>(distance) / static_cast<long double>(maxLength);
-	if(normalizedDistance >= replaceThreshold) {
-		return replacementCost;
-	}
-	if(maxUpdateCost == 0UL || replaceThreshold <= 0.0L) {
-		return replacementCost;
-	}
-
-	const long double scaledDistance =
-		(normalizedDistance / replaceThreshold) * static_cast<long double>(maxUpdateCost);
-	return std::min(
-		maxUpdateCost,
-		static_cast<unsigned long>(std::ceil(scaledDistance))
-	);
-}
-
-inline auto makeLevenshteinFunctionNameCostModel(
-	LevenshteinFunctionNameCostModelConfig config = {}
-) {
-	const unsigned long insertDeleteCost = config.insertDeleteCost;
-
-	return AptedCostModel{
-		[insertDeleteCost](const auto&) -> unsigned long {
-			return insertDeleteCost;
-		},
-		[insertDeleteCost](const auto&) -> unsigned long {
-			return insertDeleteCost;
-		},
-		[config](const auto& left, const auto& right) -> unsigned long {
-			return computeLevenshteinFunctionNameUpdateCost(
-				std::string_view{left.functionName},
-				std::string_view{right.functionName},
-				config
-			);
-		}
-	};
-}
-
-template <class NodeData>
-void collectUniqueFunctionNames(
-	CCTree<NodeData>& tree,
-	std::unordered_map<std::string_view, std::size_t>& indexByName,
-	std::vector<std::string_view>& names
-) {
-	for(auto it = tree.preOrderBegin(); it != tree.preOrderEnd(); ++it) {
-		CCTNode<NodeData>* node = *it;
-		if(node == nullptr) {
-			continue;
-		}
-
-		const std::string_view name{node->functionName};
-		if(indexByName.contains(name)) {
-			continue;
-		}
-		indexByName.emplace(name, names.size());
-		names.push_back(name);
-	}
-}
-
-template <class NodeData>
-std::vector<std::size_t> buildFunctionNameIndexByPostOrder(
-	CCTree<NodeData>& tree,
-	const PrecomputedFunctionNameUpdateCosts& table
-) {
-	std::vector<std::size_t> nameIndexByPostOrder(tree.getNumberOfNodes(), 0U);
-	for(auto it = tree.postOrderBegin(); it != tree.postOrderEnd(); ++it) {
-		CCTNode<NodeData>* node = *it;
-		if(node == nullptr) {
-			continue;
-		}
-		const auto nameIt = table.indexByName.find(std::string_view{node->functionName});
-		if(nameIt == table.indexByName.end()) {
-			throw std::out_of_range("Missing precomputed Levenshtein cost for function name.");
-		}
-		nameIndexByPostOrder[node->postOrderId] = nameIt->second;
-	}
-	return nameIndexByPostOrder;
-}
-
-template <class NodeData>
-PrecomputedFunctionNameUpdateCosts precomputeLevenshteinFunctionNameUpdateCosts(
-	CCTree<NodeData>& leftTree,
-	CCTree<NodeData>& rightTree,
-	LevenshteinFunctionNameCostModelConfig config = {}
-) {
-	PrecomputedFunctionNameUpdateCosts table{};
-	std::vector<std::string_view> names{};
-	collectUniqueFunctionNames(leftTree, table.indexByName, names);
-	collectUniqueFunctionNames(rightTree, table.indexByName, names);
-
-	table.dimension = names.size();
-	table.values.assign(table.dimension * table.dimension, 0UL);
-	for(std::size_t leftIndex = 0; leftIndex < table.dimension; ++leftIndex) {
-		table.values[leftIndex * table.dimension + leftIndex] = 0UL;
-		for(std::size_t rightIndex = leftIndex + 1; rightIndex < table.dimension; ++rightIndex) {
-			const unsigned long cost = computeLevenshteinFunctionNameUpdateCost(
-				names[leftIndex],
-				names[rightIndex],
-				config
-			);
-			table.values[leftIndex * table.dimension + rightIndex] = cost;
-			table.values[rightIndex * table.dimension + leftIndex] = cost;
-		}
-	}
-
-	return table;
-}
-
-template <class NodeData>
-auto makeLevenshteinFunctionNameCostModel(
-	CCTree<NodeData>& leftTree,
-	CCTree<NodeData>& rightTree,
-	LevenshteinFunctionNameCostModelConfig config = {}
-) {
-	const unsigned long insertDeleteCost = config.insertDeleteCost;
-	leftTree.assignPostOrderIds();
-	rightTree.assignPostOrderIds();
-	auto precomputedCosts = std::make_shared<PrecomputedFunctionNameUpdateCosts>(
-		precomputeLevenshteinFunctionNameUpdateCosts(leftTree, rightTree, config)
-	);
-	auto leftNameIndexByPostOrder = std::make_shared<std::vector<std::size_t>>(
-		buildFunctionNameIndexByPostOrder(leftTree, *precomputedCosts)
-	);
-	auto rightNameIndexByPostOrder = std::make_shared<std::vector<std::size_t>>(
-		buildFunctionNameIndexByPostOrder(rightTree, *precomputedCosts)
-	);
-
-	return AptedCostModel{
-		[insertDeleteCost](const auto&) -> unsigned long {
-			return insertDeleteCost;
-		},
-		[insertDeleteCost](const auto&) -> unsigned long {
-			return insertDeleteCost;
-		},
-		[precomputedCosts, leftNameIndexByPostOrder, rightNameIndexByPostOrder](
-			const auto& left,
-			const auto& right
-		) -> unsigned long {
-			// The inner TED loops call update_cost extremely often. Looking up function
-			// names in an unordered_map<string_view,...> here still hashes and compares
-			// strings on every call, which dominated runtime. We precompute one stable
-			// name id per node (indexed by postorder) so the hot path becomes a single
-			// matrix lookup into the already precomputed rename-cost table.
-			const std::size_t leftIndex = leftNameIndexByPostOrder->at(left.postOrderId);
-			const std::size_t rightIndex = rightNameIndexByPostOrder->at(right.postOrderId);
-			return precomputedCosts->lookupByIndex(leftIndex, rightIndex);
-		}
-	};
-}
-
-
-namespace apted_detail {
+namespace aptedDetail {
 
 template <class NodeData>
 struct DPTable {
@@ -432,10 +163,10 @@ void writeOrientedDeltaValue(
 	}
 }
 
-} // namespace apted_detail
+} // namespace aptedDetail
 
 
-namespace apted_detail {
+namespace aptedDetail {
 
 enum class ForestDecision : unsigned char {
 	TERMINAL,
@@ -458,10 +189,10 @@ inline ForestDecision chooseForestDecision(
 	return ForestDecision::MATCH_WHOLE_TREE;
 }
 
-} // namespace apted_detail
+} // namespace aptedDetail
 
 
-namespace apted_detail {
+namespace aptedDetail {
 
 template <class NodeData, class CostModel>
 unsigned long getBoundaryDeltaValue(
@@ -480,20 +211,20 @@ unsigned long getBoundaryDeltaValue(
 		return 0UL;
 	}
 	if(leftIndexer.sizes[leftPreL] == 1) {
-		const CCTNode<NodeData>& rightRoot = *rightIndexer.preL_to_node[rightPreL];
+		const CCTNode<NodeData>& rightRoot = *rightIndexer.preLToNode[rightPreL];
 		return treesSwapped
-			? rightIndexer.preL_to_sumDelCost[rightPreL] - costDelete(costModel, rightRoot)
-			: rightIndexer.preL_to_sumInsCost[rightPreL] - costInsert(costModel, rightRoot);
+			? rightIndexer.preLToSumDelCost[rightPreL] - costDelete(costModel, rightRoot)
+			: rightIndexer.preLToSumInsCost[rightPreL] - costInsert(costModel, rightRoot);
 	}
 	if(rightIndexer.sizes[rightPreL] == 1) {
-		const CCTNode<NodeData>& leftRoot = *leftIndexer.preL_to_node[leftPreL];
+		const CCTNode<NodeData>& leftRoot = *leftIndexer.preLToNode[leftPreL];
 		return treesSwapped
-			? leftIndexer.preL_to_sumInsCost[leftPreL] - costInsert(costModel, leftRoot)
-			: leftIndexer.preL_to_sumDelCost[leftPreL] - costDelete(costModel, leftRoot);
+			? leftIndexer.preLToSumInsCost[leftPreL] - costInsert(costModel, leftRoot)
+			: leftIndexer.preLToSumDelCost[leftPreL] - costDelete(costModel, leftRoot);
 	}
 
-	CCTNode<NodeData>* leftNode = leftIndexer.preL_to_node[leftPreL];
-	CCTNode<NodeData>* rightNode = rightIndexer.preL_to_node[rightPreL];
+	CCTNode<NodeData>* leftNode = leftIndexer.preLToNode[leftPreL];
+	CCTNode<NodeData>* rightNode = rightIndexer.preLToNode[rightPreL];
 	const CCTNode<NodeData>& rowNode = treesSwapped ? *rightNode : *leftNode;
 	const CCTNode<NodeData>& colNode = treesSwapped ? *leftNode : *rightNode;
 	const bool hasEntry =
@@ -519,7 +250,7 @@ int computeKeyRoots(
 		int parent = indexer.parents[pathNode];
 		for(int child : indexer.children[parent]) {
 			if(child != pathNode) {
-				index = computeKeyRoots(indexer, child, indexer.preL_to_lld[child], keyRoots, index);
+				index = computeKeyRoots(indexer, child, indexer.preLToLld[child], keyRoots, index);
 			}
 		}
 		pathNode = parent;
@@ -541,7 +272,7 @@ int computeRevKeyRoots(
 		int parent = indexer.parents[pathNode];
 		for(int child : indexer.children[parent]) {
 			if(child != pathNode) {
-				index = computeRevKeyRoots(indexer, child, indexer.preL_to_rld[child], revKeyRoots, index);
+				index = computeRevKeyRoots(indexer, child, indexer.preLToRld[child], revKeyRoots, index);
 			}
 		}
 		pathNode = parent;
@@ -560,10 +291,10 @@ void treeEditDistLeft(
 	const CostModel& costModel,
 	bool treesSwapped = false
 ) {
-	int i = leftIndexer.preL_to_postL[leftSubtree];
-	int j = rightIndexer.preL_to_postL[rightSubtree];
-	int ioff = leftIndexer.postL_to_lld[i] - 1;
-	int joff = rightIndexer.postL_to_lld[j] - 1;
+	int i = leftIndexer.preLToPostL[leftSubtree];
+	int j = rightIndexer.preLToPostL[rightSubtree];
+	int ioff = leftIndexer.postLToLld[i] - 1;
+	int joff = rightIndexer.postLToLld[j] - 1;
 	auto deleteCost = [&](const CCTNode<NodeData>& node) {
 		return orientedDeleteCost(costModel, node, treesSwapped);
 	};
@@ -576,18 +307,18 @@ void treeEditDistLeft(
 
 	forestdist[0][0] = 0;
 	for(int i1 = 1; i1 <= i - ioff; ++i1) {
-		forestdist[i1][0] = forestdist[i1 - 1][0] + deleteCost(*leftIndexer.preL_to_node[leftIndexer.postL_to_preL[i1 + ioff]]);
+		forestdist[i1][0] = forestdist[i1 - 1][0] + deleteCost(*leftIndexer.preLToNode[leftIndexer.postLToPreL[i1 + ioff]]);
 	}
 	for(int j1 = 1; j1 <= j - joff; ++j1) {
-		forestdist[0][j1] = forestdist[0][j1 - 1] + insertCost(*rightIndexer.preL_to_node[rightIndexer.postL_to_preL[j1 + joff]]);
+		forestdist[0][j1] = forestdist[0][j1 - 1] + insertCost(*rightIndexer.preLToNode[rightIndexer.postLToPreL[j1 + joff]]);
 	}
 
 	for(int i1 = 1; i1 <= i - ioff; ++i1) {
 		for(int j1 = 1; j1 <= j - joff; ++j1) {
-			int leftPreL = leftIndexer.postL_to_preL[i1 + ioff];
-				int rightPreL = rightIndexer.postL_to_preL[j1 + joff];
-				CCTNode<NodeData>* leftNode = leftIndexer.preL_to_node[leftPreL];
-				CCTNode<NodeData>* rightNode = rightIndexer.preL_to_node[rightPreL];
+			int leftPreL = leftIndexer.postLToPreL[i1 + ioff];
+				int rightPreL = rightIndexer.postLToPreL[j1 + joff];
+				CCTNode<NodeData>* leftNode = leftIndexer.preLToNode[leftPreL];
+				CCTNode<NodeData>* rightNode = rightIndexer.preLToNode[rightPreL];
 
 				unsigned long currentRenameCost = renameCost(*leftNode, *rightNode);
 				unsigned long deleteCandidate = forestdist[i1 - 1][j1] + deleteCost(*leftNode);
@@ -595,15 +326,15 @@ void treeEditDistLeft(
 				unsigned long matchCandidate = 0;
 
 				bool currentForestsAreSubtrees =
-					leftIndexer.postL_to_lld[i1 + ioff] == leftIndexer.postL_to_lld[i] &&
-					rightIndexer.postL_to_lld[j1 + joff] == rightIndexer.postL_to_lld[j];
+					leftIndexer.postLToLld[i1 + ioff] == leftIndexer.postLToLld[i] &&
+					rightIndexer.postLToLld[j1 + joff] == rightIndexer.postLToLld[j];
 				if(currentForestsAreSubtrees) {
 					matchCandidate = forestdist[i1 - 1][j1 - 1] + currentRenameCost;
 					writeOrientedDeltaValue(delta, *leftNode, *rightNode, forestdist[i1 - 1][j1 - 1], treesSwapped);
 				}
 				else {
 					matchCandidate =
-						forestdist[leftIndexer.postL_to_lld[i1 + ioff] - 1 - ioff][rightIndexer.postL_to_lld[j1 + joff] - 1 - joff] +
+						forestdist[leftIndexer.postLToLld[i1 + ioff] - 1 - ioff][rightIndexer.postLToLld[j1 + joff] - 1 - joff] +
 						getBoundaryDeltaValue(leftIndexer, leftPreL, rightIndexer, rightPreL, delta, costModel, treesSwapped) +
 						currentRenameCost;
 				}
@@ -637,10 +368,10 @@ void treeEditDistRight(
 	const CostModel& costModel,
 	bool treesSwapped = false
 ) {
-	int i = leftIndexer.preL_to_postR[leftSubtree];
-	int j = rightIndexer.preL_to_postR[rightSubtree];
-	int ioff = leftIndexer.postR_to_rld[i] - 1;
-	int joff = rightIndexer.postR_to_rld[j] - 1;
+	int i = leftIndexer.preLToPostR[leftSubtree];
+	int j = rightIndexer.preLToPostR[rightSubtree];
+	int ioff = leftIndexer.postRToRld[i] - 1;
+	int joff = rightIndexer.postRToRld[j] - 1;
 	auto deleteCost = [&](const CCTNode<NodeData>& node) {
 		return orientedDeleteCost(costModel, node, treesSwapped);
 	};
@@ -653,18 +384,18 @@ void treeEditDistRight(
 
 	forestdist[0][0] = 0;
 	for(int i1 = 1; i1 <= i - ioff; ++i1) {
-		forestdist[i1][0] = forestdist[i1 - 1][0] + deleteCost(*leftIndexer.preL_to_node[leftIndexer.postR_to_preL[i1 + ioff]]);
+		forestdist[i1][0] = forestdist[i1 - 1][0] + deleteCost(*leftIndexer.preLToNode[leftIndexer.postRToPreL[i1 + ioff]]);
 	}
 	for(int j1 = 1; j1 <= j - joff; ++j1) {
-		forestdist[0][j1] = forestdist[0][j1 - 1] + insertCost(*rightIndexer.preL_to_node[rightIndexer.postR_to_preL[j1 + joff]]);
+		forestdist[0][j1] = forestdist[0][j1 - 1] + insertCost(*rightIndexer.preLToNode[rightIndexer.postRToPreL[j1 + joff]]);
 	}
 
 	for(int i1 = 1; i1 <= i - ioff; ++i1) {
 		for(int j1 = 1; j1 <= j - joff; ++j1) {
-			int leftPreL = leftIndexer.postR_to_preL[i1 + ioff];
-				int rightPreL = rightIndexer.postR_to_preL[j1 + joff];
-				CCTNode<NodeData>* leftNode = leftIndexer.preL_to_node[leftPreL];
-				CCTNode<NodeData>* rightNode = rightIndexer.preL_to_node[rightPreL];
+			int leftPreL = leftIndexer.postRToPreL[i1 + ioff];
+				int rightPreL = rightIndexer.postRToPreL[j1 + joff];
+				CCTNode<NodeData>* leftNode = leftIndexer.preLToNode[leftPreL];
+				CCTNode<NodeData>* rightNode = rightIndexer.preLToNode[rightPreL];
 
 				unsigned long currentRenameCost = renameCost(*leftNode, *rightNode);
 				unsigned long deleteCandidate = forestdist[i1 - 1][j1] + deleteCost(*leftNode);
@@ -672,15 +403,15 @@ void treeEditDistRight(
 				unsigned long matchCandidate = 0;
 
 				bool currentForestsAreSubtrees =
-					leftIndexer.postR_to_rld[i1 + ioff] == leftIndexer.postR_to_rld[i] &&
-					rightIndexer.postR_to_rld[j1 + joff] == rightIndexer.postR_to_rld[j];
+					leftIndexer.postRToRld[i1 + ioff] == leftIndexer.postRToRld[i] &&
+					rightIndexer.postRToRld[j1 + joff] == rightIndexer.postRToRld[j];
 				if(currentForestsAreSubtrees) {
 					matchCandidate = forestdist[i1 - 1][j1 - 1] + currentRenameCost;
 					writeOrientedDeltaValue(delta, *leftNode, *rightNode, forestdist[i1 - 1][j1 - 1], treesSwapped);
 				}
 				else {
 					matchCandidate =
-						forestdist[leftIndexer.postR_to_rld[i1 + ioff] - 1 - ioff][rightIndexer.postR_to_rld[j1 + joff] - 1 - joff] +
+						forestdist[leftIndexer.postRToRld[i1 + ioff] - 1 - ioff][rightIndexer.postRToRld[j1 + joff] - 1 - joff] +
 						getBoundaryDeltaValue(leftIndexer, leftPreL, rightIndexer, rightPreL, delta, costModel, treesSwapped) +
 						currentRenameCost;
 				}
@@ -718,7 +449,7 @@ unsigned long spfL(
 	int firstKeyRoot = computeKeyRoots(
 		rightIndexer,
 		rightCurrent,
-		rightIndexer.preL_to_lld[rightCurrent],
+		rightIndexer.preLToLld[rightCurrent],
 		keyRoots,
 		0
 	);
@@ -770,7 +501,7 @@ unsigned long spfR(
 	int firstKeyRoot = computeRevKeyRoots(
 		rightIndexer,
 		rightCurrent,
-		rightIndexer.preL_to_rld[rightCurrent],
+		rightIndexer.preLToRld[rightCurrent],
 		revKeyRoots,
 		0
 	);
@@ -854,7 +585,7 @@ std::vector<CCTNode<NodeData>*> getRelevantSubtreesForEncodedPath(
 		const int nextPathNode = pathIndex + 1 < pathNodes.size() ? pathNodes[pathIndex + 1] : -1;
 		for(int childPreL : indexer.children[pathNode]) {
 			if(childPreL != nextPathNode) {
-				relevantSubtrees.push_back(indexer.preL_to_node[childPreL]);
+				relevantSubtrees.push_back(indexer.preLToNode[childPreL]);
 			}
 		}
 	}
@@ -875,8 +606,8 @@ unsigned long spfA(
 		return getBoundaryDeltaValue(it1, leftPreL, it2, rightPreL, delta, costModel, treesSwapped);
 	};
 	auto setDeltaValue = [&](int leftPreL, int rightPreL, unsigned long value) {
-		CCTNode<NodeData>* leftNode = it1.preL_to_node[leftPreL];
-		CCTNode<NodeData>* rightNode = it2.preL_to_node[rightPreL];
+		CCTNode<NodeData>* leftNode = it1.preLToNode[leftPreL];
+		CCTNode<NodeData>* rightNode = it2.preLToNode[rightPreL];
 		writeOrientedDeltaValue(delta, *leftNode, *rightNode, value, treesSwapped);
 	};
 	auto deleteCost = [&](const CCTNode<NodeData>& node) -> unsigned long {
@@ -889,10 +620,10 @@ unsigned long spfA(
 		return orientedMatchCost(costModel, leftNode, rightNode, treesSwapped);
 	};
 	auto subtreeDeleteCost = [&](const BoundaryPathIndexer<NodeData>& indexer, int preL) -> unsigned long {
-		return treesSwapped ? indexer.preL_to_sumInsCost[preL] : indexer.preL_to_sumDelCost[preL];
+		return treesSwapped ? indexer.preLToSumInsCost[preL] : indexer.preLToSumDelCost[preL];
 	};
 	auto subtreeInsertCost = [&](const BoundaryPathIndexer<NodeData>& indexer, int preL) -> unsigned long {
-		return treesSwapped ? indexer.preL_to_sumDelCost[preL] : indexer.preL_to_sumInsCost[preL];
+		return treesSwapped ? indexer.preLToSumDelCost[preL] : indexer.preLToSumInsCost[preL];
 	};
 
 	CCTNode<NodeData>* lFNode = nullptr;
@@ -935,8 +666,8 @@ unsigned long spfA(
 	int endPathNode = pathID;
 	int it1PreLoff = endPathNode;
 	int it2PreLoff = currentSubtreePreL2;
-	int it1PreRoff = it1.preL_to_preR[endPathNode];
-	int it2PreRoff = it2.preL_to_preR[it2PreLoff];
+	int it1PreRoff = it1.preLToPreR[endPathNode];
+	int it2PreRoff = it2.preLToPreR[it2PreLoff];
 
 	int rFlast, lFlast, endPathNode_in_preR, startPathNode_in_preR, parent_of_endPathNode, parent_of_endPathNode_in_preR;
 	int lFfirst, rFfirst, rGlast, rGfirst, lGfirst, rG_in_preL, rGminus1_in_preL, parent_of_rG_in_preL, lGlast;
@@ -956,13 +687,13 @@ unsigned long spfA(
 
 	while(endPathNode >= currentSubtreePreL1) {
 		it1PreLoff = endPathNode;
-		it1PreRoff = it1.preL_to_preR[endPathNode];
+		it1PreRoff = it1.preLToPreR[endPathNode];
 		rFlast = -1;
 		lFlast = -1;
-		endPathNode_in_preR = it1.preL_to_preR[endPathNode];
-		startPathNode_in_preR = startPathNode == -1 ? std::numeric_limits<int>::max() : it1.preL_to_preR[startPathNode];
+		endPathNode_in_preR = it1.preLToPreR[endPathNode];
+		startPathNode_in_preR = startPathNode == -1 ? std::numeric_limits<int>::max() : it1.preLToPreR[startPathNode];
 		parent_of_endPathNode = it1.parents[endPathNode];
-		parent_of_endPathNode_in_preR = parent_of_endPathNode == -1 ? std::numeric_limits<int>::max() : it1.preL_to_preR[parent_of_endPathNode];
+		parent_of_endPathNode_in_preR = parent_of_endPathNode == -1 ? std::numeric_limits<int>::max() : it1.preLToPreR[parent_of_endPathNode];
 		leftPart = startPathNode - endPathNode > 1;
 		rightPart = startPathNode >= 0 && startPathNode_in_preR - endPathNode_in_preR > 1;
 
@@ -978,7 +709,7 @@ unsigned long spfA(
 			if(!rightPart) {
 				rFlast = endPathNode_in_preR;
 			}
-			rGlast = it2.preL_to_preR[currentSubtreePreL2];
+			rGlast = it2.preLToPreR[currentSubtreePreL2];
 			rGfirst = (rGlast + subtreeSize2) - 1;
 			lFlast = rightPart ? endPathNode + 1 : endPathNode;
 			fn[fn.size() - 1] = -1;
@@ -990,9 +721,9 @@ unsigned long spfA(
 			tmpForestCost1 = currentForestCost1;
 
 			for(int rG = rGfirst; rG >= rGlast; --rG) {
-				lGfirst = it2.preR_to_preL[rG];
-				rG_in_preL = it2.preR_to_preL[rG];
-				rGminus1_in_preL = rG <= it2.preL_to_preR[currentSubtreePreL2] ? std::numeric_limits<int>::max() : it2.preR_to_preL[rG - 1];
+				lGfirst = it2.preRToPreL[rG];
+				rG_in_preL = it2.preRToPreL[rG];
+				rGminus1_in_preL = rG <= it2.preLToPreR[currentSubtreePreL2] ? std::numeric_limits<int>::max() : it2.preRToPreL[rG - 1];
 				parent_of_rG_in_preL = it2.parents[rG_in_preL];
 				if(pathType == PathType::RIGHT) {
 					if(lGfirst == currentSubtreePreL2 || rGminus1_in_preL != parent_of_rG_in_preL) {
@@ -1005,8 +736,8 @@ unsigned long spfA(
 				else {
 					lGlast = lGfirst == currentSubtreePreL2 ? lGfirst : currentSubtreePreL2 + 1;
 				}
-				updateFnArray(it2.preL_to_ln[lGfirst], lGfirst, currentSubtreePreL2, fn);
-				updateFtArray(it2.preL_to_ln[lGfirst], lGfirst, fn, ft);
+				updateFnArray(it2.preLToLn[lGfirst], lGfirst, currentSubtreePreL2, fn);
+				updateFtArray(it2.preLToLn[lGfirst], lGfirst, fn, ft);
 				int rF = rFfirst;
 				currentForestSize1 = tmpForestSize1;
 				currentForestCost1 = tmpForestCost1;
@@ -1015,12 +746,12 @@ unsigned long spfA(
 					if(lF == lFlast && !rightPart) {
 						rF = rFlast;
 					}
-					lFNode = it1.preL_to_node[lF];
+					lFNode = it1.preLToNode[lF];
 					currentForestSize1++;
 						currentForestCost1 += deleteCost(*lFNode);
 						currentForestSize2 = it2.sizes[lGfirst];
 						currentForestCost2 = subtreeInsertCost(it2, lGfirst);
-					lF_in_preR = it1.preL_to_preR[lF];
+					lF_in_preR = it1.preLToPreR[lF];
 					fForestIsTree = lF_in_preR == rF;
 					lFSubtreeSize = it1.sizes[lF];
 					lFIsConsecutiveNodeOfCurrentPathNode = startPathNode - lF == 1;
@@ -1069,7 +800,7 @@ unsigned long spfA(
 					else {
 						sp2 = q[static_cast<std::size_t>(lF)];
 					}
-							sp2 += insertCost(*it2.preL_to_node[lG]);
+							sp2 += insertCost(*it2.preLToNode[lG]);
 						if(sp2 < minCost) {
 							minCost = sp2;
 							choice = SpfAChoice::INSERT_NODE;
@@ -1077,7 +808,7 @@ unsigned long spfA(
 						if(sp3 < minCost) {
 							sp3 += getDeltaValue(lF, lG);
 							if(sp3 < minCost) {
-									sp3 += renameCost(*lFNode, *it2.preL_to_node[lG]);
+									sp3 += renameCost(*lFNode, *it2.preLToNode[lG]);
 								if(sp3 < minCost) {
 									minCost = sp3;
 									choice = SpfAChoice::MATCH_NODE;
@@ -1088,14 +819,14 @@ unsigned long spfA(
 
 						while(lG >= lGlast) {
 							currentForestSize2++;
-								currentForestCost2 += insertCost(*it2.preL_to_node[rG_in_preL]);
+								currentForestCost2 += insertCost(*it2.preLToNode[rG_in_preL]);
 								choice = SpfAChoice::DELETE_NODE;
 								switch(sp1source) {
 									case 1: sp1 = (*sp1spointer)[static_cast<std::size_t>(lG - it2PreLoff)] + deleteCost(*lFNode); break;
 									case 2: sp1 = t[static_cast<std::size_t>(lG - it2PreLoff)][static_cast<std::size_t>(rG - it2PreRoff)] + deleteCost(*lFNode); break;
 									default: sp1 = currentForestCost2 + deleteCost(*lFNode); break;
 								}
-								sp2 = (*sp2spointer)[static_cast<std::size_t>(fn[static_cast<std::size_t>(lG)] - it2PreLoff)] + insertCost(*it2.preL_to_node[lG]);
+								sp2 = (*sp2spointer)[static_cast<std::size_t>(fn[static_cast<std::size_t>(lG)] - it2PreLoff)] + insertCost(*it2.preLToNode[lG]);
 							minCost = sp1;
 							if(sp2 < minCost) {
 								minCost = sp2;
@@ -1115,7 +846,7 @@ unsigned long spfA(
 									break;
 								}
 								if(sp3 < minCost) {
-									rightNode = it2.preL_to_node[lG];
+									rightNode = it2.preLToNode[lG];
 										sp3 += renameCost(*lFNode, *rightNode);
 									if(sp3 < minCost) {
 										minCost = sp3;
@@ -1145,16 +876,16 @@ unsigned long spfA(
 		if(pathType == PathType::LEFT || (pathType == PathType::INNER && rightPart) || (pathType == PathType::INNER && !leftPart && !rightPart)) {
 			if(startPathNode == -1) {
 				lFfirst = endPathNode;
-				rFfirst = it1.preL_to_preR[endPathNode];
+				rFfirst = it1.preLToPreR[endPathNode];
 			}
 			else {
-				rFfirst = it1.preL_to_preR[startPathNode] - 1;
+				rFfirst = it1.preLToPreR[startPathNode] - 1;
 				lFfirst = endPathNode + 1;
 			}
 			lFlast = endPathNode;
 			lGlast = currentSubtreePreL2;
 			lGfirst = (lGlast + subtreeSize2) - 1;
-			rFlast = it1.preL_to_preR[endPathNode];
+			rFlast = it1.preLToPreR[endPathNode];
 			fn[fn.size() - 1] = -1;
 			for(int i = currentSubtreePreL2; i < currentSubtreePreL2 + subtreeSize2; ++i) {
 				fn[static_cast<std::size_t>(i)] = -1;
@@ -1164,13 +895,13 @@ unsigned long spfA(
 			tmpForestCost1 = currentForestCost1;
 
 			for(int lG = lGfirst; lG >= lGlast; --lG) {
-				rGfirst = it2.preL_to_preR[lG];
-				updateFnArray(it2.preR_to_ln[rGfirst], rGfirst, it2.preL_to_preR[currentSubtreePreL2], fn);
-				updateFtArray(it2.preR_to_ln[rGfirst], rGfirst, fn, ft);
+				rGfirst = it2.preLToPreR[lG];
+				updateFnArray(it2.preRToLn[rGfirst], rGfirst, it2.preLToPreR[currentSubtreePreL2], fn);
+				updateFtArray(it2.preRToLn[rGfirst], rGfirst, fn, ft);
 				int lF = lFfirst;
-				lGminus1_in_preR = lG <= currentSubtreePreL2 ? std::numeric_limits<int>::max() : it2.preL_to_preR[lG - 1];
+				lGminus1_in_preR = lG <= currentSubtreePreL2 ? std::numeric_limits<int>::max() : it2.preLToPreR[lG - 1];
 				parent_of_lG = it2.parents[lG];
-				parent_of_lG_in_preR = parent_of_lG == -1 ? -1 : it2.preL_to_preR[parent_of_lG];
+				parent_of_lG_in_preR = parent_of_lG == -1 ? -1 : it2.preLToPreR[parent_of_lG];
 				currentForestSize1 = tmpForestSize1;
 				currentForestCost1 = tmpForestCost1;
 				if(pathType == PathType::LEFT) {
@@ -1181,19 +912,19 @@ unsigned long spfA(
 						rGlast = rGfirst;
 					}
 					else {
-						rGlast = it2.preL_to_preR[parent_of_lG] + 1;
+						rGlast = it2.preLToPreR[parent_of_lG] + 1;
 					}
 				}
 				else {
-					rGlast = rGfirst == it2.preL_to_preR[currentSubtreePreL2] ? rGfirst : it2.preL_to_preR[currentSubtreePreL2];
+					rGlast = rGfirst == it2.preLToPreR[currentSubtreePreL2] ? rGfirst : it2.preLToPreR[currentSubtreePreL2];
 				}
 
 				for(int rF = rFfirst; rF >= rFlast; --rF) {
 					if(rF == rFlast) {
 						lF = lFlast;
 					}
-					rF_in_preL = it1.preR_to_preL[rF];
-					CCTNode<NodeData>* rFNode = it1.preL_to_node[rF_in_preL];
+					rF_in_preL = it1.preRToPreL[rF];
+					CCTNode<NodeData>* rFNode = it1.preLToNode[rF_in_preL];
 					currentForestSize1++;
 						currentForestCost1 += deleteCost(*rFNode);
 						currentForestSize2 = it2.sizes[lG];
@@ -1245,7 +976,7 @@ unsigned long spfA(
 						sp2 = q[static_cast<std::size_t>(rF)];
 					}
 						int rG = rGfirst;
-						rGfirst_in_preL = it2.preR_to_preL[rGfirst];
+						rGfirst_in_preL = it2.preRToPreL[rGfirst];
 						currentForestSize2++;
 						choice = SpfAChoice::DELETE_NODE;
 						switch(sp1source) {
@@ -1255,7 +986,7 @@ unsigned long spfA(
 						}
 							sp1 += deleteCost(*rFNode);
 						minCost = sp1;
-							sp2 += insertCost(*it2.preL_to_node[rGfirst_in_preL]);
+							sp2 += insertCost(*it2.preLToNode[rGfirst_in_preL]);
 						if(sp2 < minCost) {
 							minCost = sp2;
 							choice = SpfAChoice::INSERT_NODE;
@@ -1263,7 +994,7 @@ unsigned long spfA(
 						if(sp3 < minCost) {
 							sp3 += getDeltaValue(rF_in_preL, rGfirst_in_preL);
 							if(sp3 < minCost) {
-									sp3 += renameCost(*rFNode, *it2.preL_to_node[rGfirst_in_preL]);
+									sp3 += renameCost(*rFNode, *it2.preLToNode[rGfirst_in_preL]);
 								if(sp3 < minCost) {
 									minCost = sp3;
 									choice = SpfAChoice::MATCH_NODE;
@@ -1273,16 +1004,16 @@ unsigned long spfA(
 						(*swritepointer)[static_cast<std::size_t>(rG - it2PreRoff)] = minCost;						rG = ft[static_cast<std::size_t>(rG)];
 
 						while(rG >= rGlast) {
-							rG_in_preL = it2.preR_to_preL[rG];
+							rG_in_preL = it2.preRToPreL[rG];
 							currentForestSize2++;
-								currentForestCost2 += insertCost(*it2.preL_to_node[rG_in_preL]);
+								currentForestCost2 += insertCost(*it2.preLToNode[rG_in_preL]);
 								choice = SpfAChoice::DELETE_NODE;
 								switch(sp1source) {
 									case 1: sp1 = (*sp1spointer)[static_cast<std::size_t>(rG - it2PreRoff)] + deleteCost(*rFNode); break;
 									case 2: sp1 = (*sp1tpointer)[static_cast<std::size_t>(rG - it2PreRoff)] + deleteCost(*rFNode); break;
 									default: sp1 = currentForestCost2 + deleteCost(*rFNode); break;
 								}
-								sp2 = (*sp2spointer)[static_cast<std::size_t>(fn[static_cast<std::size_t>(rG)] - it2PreRoff)] + insertCost(*it2.preL_to_node[rG_in_preL]);
+								sp2 = (*sp2spointer)[static_cast<std::size_t>(fn[static_cast<std::size_t>(rG)] - it2PreRoff)] + insertCost(*it2.preLToNode[rG_in_preL]);
 							minCost = sp1;
 							if(sp2 < minCost) {
 								minCost = sp2;
@@ -1302,7 +1033,7 @@ unsigned long spfA(
 									break;
 								}
 								if(sp3 < minCost) {
-										sp3 += renameCost(*rFNode, *it2.preL_to_node[rG_in_preL]);
+										sp3 += renameCost(*rFNode, *it2.preLToNode[rG_in_preL]);
 									if(sp3 < minCost) {
 										minCost = sp3;
 										choice = SpfAChoice::MATCH_NODE;
@@ -1420,17 +1151,17 @@ private:
 
 template <class NodeData>
 CCTNode<NodeData>& getNodeByPostOrder(const BoundaryPathIndexer<NodeData>& indexer, int postOrderId) {
-	return *indexer.preL_to_node.at(indexer.postL_to_preL.at(postOrderId));
+	return *indexer.preLToNode.at(indexer.postLToPreL.at(postOrderId));
 }
 
 template <class NodeData>
 unsigned long getSubtreeDeleteCost(const BoundaryPathIndexer<NodeData>& indexer, CCTNode<NodeData>& root) {
-	return indexer.preL_to_sumDelCost.at(indexer.preLByNode.at(&root));
+	return indexer.preLToSumDelCost.at(indexer.preLByNode.at(&root));
 }
 
 template <class NodeData>
 unsigned long getSubtreeInsertCost(const BoundaryPathIndexer<NodeData>& indexer, CCTNode<NodeData>& root) {
-	return indexer.preL_to_sumInsCost.at(indexer.preLByNode.at(&root));
+	return indexer.preLToSumInsCost.at(indexer.preLByNode.at(&root));
 }
 
 template <class NodeData, class CostModel>
@@ -1460,8 +1191,8 @@ ForestDistanceMatrix<NodeData> computeKnownForestDistanceMatrix(
 	const BoundaryPathIndexer<NodeData>& rightIndexer,
 	const CostModel& costModel
 ) {
-	const int leftBasePostL = leftIndexer.postL_to_lld[static_cast<int>(leftRoot.postOrderId)];
-	const int rightBasePostL = rightIndexer.postL_to_lld[static_cast<int>(rightRoot.postOrderId)];
+	const int leftBasePostL = leftIndexer.postLToLld[static_cast<int>(leftRoot.postOrderId)];
+	const int rightBasePostL = rightIndexer.postLToLld[static_cast<int>(rightRoot.postOrderId)];
 	const std::size_t rowLimit = static_cast<std::size_t>(leftRoot.postOrderId) + 1U - static_cast<std::size_t>(leftBasePostL);
 	const std::size_t colLimit = static_cast<std::size_t>(rightRoot.postOrderId) + 1U - static_cast<std::size_t>(rightBasePostL);
 	ForestDistanceMatrix<NodeData> forestdist(rowLimit + 1U, colLimit + 1U);
@@ -1486,8 +1217,8 @@ ForestDistanceMatrix<NodeData> computeKnownForestDistanceMatrix(
 
 				const int leftPostOrderId = static_cast<int>(leftNode.postOrderId);
 				const int rightPostOrderId = static_cast<int>(rightNode.postOrderId);
-				const int leftLld = leftIndexer.postL_to_lld[leftPostOrderId];
-				const int rightLld = rightIndexer.postL_to_lld[rightPostOrderId];
+				const int leftLld = leftIndexer.postLToLld[leftPostOrderId];
+				const int rightLld = rightIndexer.postLToLld[rightPostOrderId];
 				if(leftLld == leftBasePostL && rightLld == rightBasePostL) {
 					pairCandidate = forestdist.at(row - 1, col - 1) + costMatch(costModel, leftNode, rightNode);
 				} else {
@@ -1530,8 +1261,8 @@ void appendMappedTreeEditScriptFromKnownDistances(
 	const CostModel& costModel,
 	std::vector<EditOperation<NodeData>>& operations
 ) {
-	const int leftBasePostL = leftIndexer.postL_to_lld[static_cast<int>(leftRoot.postOrderId)];
-	const int rightBasePostL = rightIndexer.postL_to_lld[static_cast<int>(rightRoot.postOrderId)];
+	const int leftBasePostL = leftIndexer.postLToLld[static_cast<int>(leftRoot.postOrderId)];
+	const int rightBasePostL = rightIndexer.postLToLld[static_cast<int>(rightRoot.postOrderId)];
 	const auto forestdist = computeKnownForestDistanceMatrix(
 		leftRoot,
 		rightRoot,
@@ -1573,9 +1304,9 @@ void appendMappedTreeEditScriptFromKnownDistances(
 		CCTNode<NodeData>& leftNode = getNodeByPostOrder(leftIndexer, leftBasePostL + static_cast<int>(row) - 1);
 		CCTNode<NodeData>& rightNode = getNodeByPostOrder(rightIndexer, rightBasePostL + static_cast<int>(col) - 1);
 		const std::size_t leftLldRow =
-			static_cast<std::size_t>(leftIndexer.postL_to_lld[static_cast<int>(leftNode.postOrderId)] - leftBasePostL);
+			static_cast<std::size_t>(leftIndexer.postLToLld[static_cast<int>(leftNode.postOrderId)] - leftBasePostL);
 		const std::size_t rightLldCol =
-			static_cast<std::size_t>(rightIndexer.postL_to_lld[static_cast<int>(rightNode.postOrderId)] - rightBasePostL);
+			static_cast<std::size_t>(rightIndexer.postLToLld[static_cast<int>(rightNode.postOrderId)] - rightBasePostL);
 
 		if(leftLldRow == 0 && rightLldCol == 0) {
 			self(self, row - 1, col - 1);
@@ -1656,10 +1387,10 @@ TreeEditDistance<NodeData> reconstructTreeEditDistanceFromKnownDistances(
 template<class NodeData, class CostModel = UnitCostModel>
 class APTED {
 public:
-	APTED(CCTree<NodeData>& left, CCTree<NodeData>& right, CostModel costModel)
-		: left_(left),
-		  right_(right),
-		  costModel_(costModel) {}
+	APTED(CCTree<NodeData>& left, CCTree<NodeData>& right, CostModel costModelValue)
+		: leftTree(left),
+		  rightTree(right),
+		  costModel(costModelValue) {}
 
 	APTED(const APTED&) = delete;
 	APTED& operator=(const APTED&) = delete;
@@ -1673,41 +1404,41 @@ public:
 	TreeEditDistance<NodeData> computeEditScript() {
 		computeDistanceTable();
 		return reconstructTreeEditDistanceFromKnownDistances(
-			*left_.getActualRootNode(),
-			*right_.getActualRootNode(),
-			distanceTable_,
-			costModel_
+			*leftTree.getActualRootNode(),
+			*rightTree.getActualRootNode(),
+			distanceTable,
+			costModel
 		);
 	}
 
 private:
 	unsigned long computeDistanceTable() {
-		left_.assignPostOrderIds();
-		right_.assignPostOrderIds();
-		assignFunctionNameIds(left_, right_);
-		distanceTable_.bindByPostOrder(left_, right_);
-		indexerCache_.clear();
-		StrategyComputation<NodeData, CostModel> strategyComputation(left_, right_, costModel_);
-		strategy_ = strategyComputation.getOptimalStrategy();
+		leftTree.assignPostOrderIds();
+		rightTree.assignPostOrderIds();
+		assignFunctionNameIds(leftTree, rightTree);
+		distanceTable.bindByPostOrder(leftTree, rightTree);
+		indexerCache.clear();
+		StrategyComputation<NodeData, CostModel> strategyComputation(leftTree, rightTree, costModel);
+		strategyTable = strategyComputation.getOptimalStrategy();
 
-		computeAllPaths(*left_.getActualRootNode(), *right_.getActualRootNode());
-		return distanceTable_.at(*left_.getActualRootNode(), *right_.getActualRootNode());
+		computeAllPaths(*leftTree.getActualRootNode(), *rightTree.getActualRootNode());
+		return distanceTable.at(*leftTree.getActualRootNode(), *rightTree.getActualRootNode());
 	}
 
 	void computeAllPaths(CCTNode<NodeData>& leftRoot, CCTNode<NodeData>& rightRoot) {
 		const unsigned long distance = computeDistanceAllPaths(leftRoot, rightRoot);
-		if(distanceTable_.hasRow(leftRoot) && distanceTable_.hasColumn(rightRoot)) {
-			distanceTable_.at(leftRoot, rightRoot) = distance;
+		if(distanceTable.hasRow(leftRoot) && distanceTable.hasColumn(rightRoot)) {
+			distanceTable.at(leftRoot, rightRoot) = distance;
 		}
 	}
 
 	unsigned long computeDistanceAllPaths(CCTNode<NodeData>& leftRoot, CCTNode<NodeData>& rightRoot) {
-		BoundaryPathIndexer<NodeData>& leftIndexer = indexerCache_.forSubtree(leftRoot, 0, costModel_);
-		BoundaryPathIndexer<NodeData>& rightIndexer = indexerCache_.forSubtree(rightRoot, 1, costModel_);
+		BoundaryPathIndexer<NodeData>& leftIndexer = indexerCache.forSubtree(leftRoot, 0, costModel);
+		BoundaryPathIndexer<NodeData>& rightIndexer = indexerCache.forSubtree(rightRoot, 1, costModel);
 
 		const int leftRootPreL = leftIndexer.preLByNode.at(&leftRoot);
 		const int rightRootPreL = rightIndexer.preLByNode.at(&rightRoot);
-		const EncodedAptedStrategyTable& strategy = *strategy_;
+		const EncodedAptedStrategyTable& strategy = *strategyTable;
 		const int encodedPathId = strategy.at(leftRootPreL, rightRootPreL);
 
 		// The strategy table stores one encoded path id per subtree pair in the original
@@ -1739,9 +1470,9 @@ private:
 				leftRoot,
 				rightRoot,
 				descriptor.type,
-				distanceTable_,
-				indexerCache_,
-				costModel_,
+				distanceTable,
+				indexerCache,
+				costModel,
 				descriptor.leafPreL
 			);
 			return distance;
@@ -1757,9 +1488,9 @@ private:
 			rightRoot,
 			leftRoot,
 			descriptor.type,
-			distanceTable_,
-			indexerCache_,
-			costModel_,
+			distanceTable,
+			indexerCache,
+			costModel,
 			descriptor.leafPreL,
 			true
 		);
@@ -1767,15 +1498,15 @@ private:
 		return distance;
 	}
 
-	CCTree<NodeData>& left_;
-	CCTree<NodeData>& right_;
-	CostModel costModel_;
-	DPTable<NodeData> distanceTable_{};
-	std::optional<EncodedAptedStrategyTable> strategy_{};
-	BoundaryPathIndexerCache<NodeData> indexerCache_{};
+	CCTree<NodeData>& leftTree;
+	CCTree<NodeData>& rightTree;
+	CostModel costModel;
+	DPTable<NodeData> distanceTable{};
+	std::optional<EncodedAptedStrategyTable> strategyTable{};
+	BoundaryPathIndexerCache<NodeData> indexerCache{};
 };
 
-} // namespace apted_detail
+} // namespace aptedDetail
 
 template <class NodeData>
 unsigned long GTEDDistance(CCTree<NodeData>& left, CCTree<NodeData>& right) {
@@ -1784,7 +1515,7 @@ unsigned long GTEDDistance(CCTree<NodeData>& left, CCTree<NodeData>& right) {
 
 template <class NodeData, class CostModel>
 unsigned long GTEDDistance(CCTree<NodeData>& left, CCTree<NodeData>& right, CostModel costModel) {
-	apted_detail::APTED<NodeData, CostModel> apted(left, right, costModel);
+	aptedDetail::APTED<NodeData, CostModel> apted(left, right, costModel);
 	return apted.computeDistance();
 }
 
@@ -1795,7 +1526,7 @@ TreeEditDistance<NodeData> GTEDWithEditScript(CCTree<NodeData>& left, CCTree<Nod
 
 template <class NodeData, class CostModel>
 TreeEditDistance<NodeData> GTEDWithEditScript(CCTree<NodeData>& left, CCTree<NodeData>& right, CostModel costModel) {
-	apted_detail::APTED<NodeData, CostModel> apted(left, right, costModel);
+	aptedDetail::APTED<NodeData, CostModel> apted(left, right, costModel);
 	return apted.computeEditScript();
 }
 
@@ -1807,7 +1538,7 @@ unsigned long CCTree<NodeData>::aptedDistance(CCTree<NodeData>& other) {
 template<class NodeData>
 template<class CostModel>
 unsigned long CCTree<NodeData>::aptedDistance(CCTree<NodeData>& other, CostModel costModel) {
-	apted_detail::APTED<NodeData, CostModel> apted(*this, other, costModel);
+	aptedDetail::APTED<NodeData, CostModel> apted(*this, other, costModel);
 	return apted.computeDistance();
 }
 
@@ -1819,6 +1550,6 @@ TreeEditDistance<NodeData> CCTree<NodeData>::aptedEditScript(CCTree<NodeData>& o
 template<class NodeData>
 template<class CostModel>
 TreeEditDistance<NodeData> CCTree<NodeData>::aptedEditScript(CCTree<NodeData>& other, CostModel costModel) {
-	apted_detail::APTED<NodeData, CostModel> apted(*this, other, costModel);
+	aptedDetail::APTED<NodeData, CostModel> apted(*this, other, costModel);
 	return apted.computeEditScript();
 }
