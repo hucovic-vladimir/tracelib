@@ -104,6 +104,27 @@ enum class PathType {
 
 namespace aptedDetail {
 
+enum class ForestDecision : unsigned char {
+	TERMINAL,
+	DELETE_LEFT_ROOT,
+	INSERT_LEFT_ROOT,
+	MATCH_WHOLE_TREE
+};
+
+inline ForestDecision chooseForestDecision(
+	unsigned long deleteCandidate,
+	unsigned long insertCandidate,
+	unsigned long matchCandidate
+) {
+	if(deleteCandidate <= insertCandidate && deleteCandidate <= matchCandidate) {
+		return ForestDecision::DELETE_LEFT_ROOT;
+	}
+	if(insertCandidate <= matchCandidate) {
+		return ForestDecision::INSERT_LEFT_ROOT;
+	}
+	return ForestDecision::MATCH_WHOLE_TREE;
+}
+
 template <class NodeData, class CostModel>
 unsigned long costInsert(const CostModel& costModel, const CCTNode<NodeData>& node) {
 	if constexpr(std::same_as<std::remove_cvref_t<CostModel>, UnitCostModel>) {

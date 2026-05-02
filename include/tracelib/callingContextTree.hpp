@@ -783,6 +783,7 @@ private:
     BOOST_SERIALIZATION_SPLIT_MEMBER() // Allows to split default serialization function into save and load functions
 };
 
+// Iterate through the tree in post-order and assign each node it's post-order value as an attribute
 template<class NodeData>
 void CCTree<NodeData>::assignPostOrderIds() {
 	unsigned i = 0;
