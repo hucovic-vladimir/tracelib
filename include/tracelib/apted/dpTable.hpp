@@ -3,7 +3,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iostream>
 #include <limits>
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 #include <tracelib/callingContextTree.hpp>
@@ -78,6 +81,46 @@ struct DPTable {
 		if(rowIndex < rows() && colIndex < cols()) {
 			at(rowIndex, colIndex) = value;
 		}
+	}
+
+	void dumpDiagnostics(const std::string& label) const {
+		std::cout << "[APTED-DPTable] " << label << " (" << rows() << " x " << cols() << ")\n";
+		if(empty()) {
+			std::cout << "[APTED-DPTable]   (empty)\n";
+			return;
+		}
+
+		std::cout << "[APTED-DPTable]      ";
+		for(std::size_t col = 0; col < cols(); ++col) {
+			std::cout << col << "\t";
+		}
+		std::cout << "\n";
+
+		for(std::size_t row = 0; row < rows(); ++row) {
+			std::cout << "[APTED-DPTable]  " << row << " | ";
+			for(std::size_t col = 0; col < cols(); ++col) {
+				std::cout << data[row][col] << "\t";
+			}
+			std::cout << "\n";
+		}
+
+		std::unordered_map<value_type, std::size_t> frequency;
+		for(const auto& row : data) {
+			for(const auto& val : row) {
+				++frequency[val];
+			}
+		}
+		value_type mostCommonValue = 0;
+		std::size_t highestCount = 0;
+		for(const auto& [val, count] : frequency) {
+			if(count > highestCount) {
+				highestCount = count;
+				mostCommonValue = val;
+			}
+		}
+		std::cout << "[APTED-DPTable]   Most common value: " << mostCommonValue
+				  << " (occurs " << highestCount << " times out of "
+				  << (rows() * cols()) << " cells)\n";
 	}
 };
 

@@ -255,8 +255,8 @@ TreeEditDistance<NodeData> reconstructTreeEditDistanceFromKnownDistances(
 	TreeEditDistance<NodeData> result{};
 	result.distance = delta.readOriented(leftRoot, rightRoot);
 	BoundaryPathIndexerCache<NodeData> indexerCache{};
-	BoundaryPathIndexer<NodeData>& leftIndexer = indexerCache.forSubtree(leftRoot, 0, costModel);
-	BoundaryPathIndexer<NodeData>& rightIndexer = indexerCache.forSubtree(rightRoot, 1, costModel);
+	BoundaryPathIndexer<NodeData>& leftIndexer = indexerCache.forSubtree(leftRoot, costModel);
+	BoundaryPathIndexer<NodeData>& rightIndexer = indexerCache.forSubtree(rightRoot, costModel);
 	result.editOperations.reserve(
 		static_cast<std::size_t>(leftIndexer.sizes[leftIndexer.preLByNode.at(&leftRoot)]) +
 		static_cast<std::size_t>(rightIndexer.sizes[rightIndexer.preLByNode.at(&rightRoot)])
@@ -287,10 +287,16 @@ public:
 	APTED& operator=(APTED&&) = delete;
 
 	unsigned long computeDistance() {
+		if(&leftTree == &rightTree) {
+			return 0UL;
+		}
 		return computeDistanceTable();
 	}
 
 	TreeEditDistance<NodeData> computeEditScript() {
+		if(&leftTree == &rightTree) {
+			return TreeEditDistance<NodeData>{};
+		}
 		computeDistanceTable();
 		return reconstructTreeEditDistanceFromKnownDistances(
 			*leftTree.getActualRootNode(),
@@ -315,17 +321,25 @@ private:
 		strategyTable = strategyComputation.getOptimalStrategy();
 
 		computeAllPaths(*leftTree.getActualRootNode(), *rightTree.getActualRootNode());
+		distanceTable.dumpDiagnostics("FINAL distance table");
 		return distanceTable.readOriented(*leftTree.getActualRootNode(), *rightTree.getActualRootNode());
 	}
 
 	void computeAllPaths(CCTNode<NodeData>& leftRoot, CCTNode<NodeData>& rightRoot) {
 		const unsigned long distance = computeDistanceAllPaths(leftRoot, rightRoot);
 		distanceTable.writeOriented(leftRoot, rightRoot, distance);
+		distanceTable.dumpDiagnostics(
+			"After subtree pair (" + leftRoot.functionName + " [post=" +
+			std::to_string(leftRoot.postOrderId) + "], " +
+			rightRoot.functionName + " [post=" +
+			std::to_string(rightRoot.postOrderId) + "]) distance=" +
+			std::to_string(distance)
+		);
 	}
 
 	unsigned long computeDistanceAllPaths(CCTNode<NodeData>& leftRoot, CCTNode<NodeData>& rightRoot) {
-		BoundaryPathIndexer<NodeData>& leftIndexer = indexerCache.forSubtree(leftRoot, 0, costModel);
-		BoundaryPathIndexer<NodeData>& rightIndexer = indexerCache.forSubtree(rightRoot, 1, costModel);
+		BoundaryPathIndexer<NodeData>& leftIndexer = indexerCache.forSubtree(leftRoot, costModel);
+		BoundaryPathIndexer<NodeData>& rightIndexer = indexerCache.forSubtree(rightRoot, costModel);
 
 		const int leftRootPreL = leftIndexer.preLByNode.at(&leftRoot);
 		const int rightRootPreL = rightIndexer.preLByNode.at(&rightRoot);

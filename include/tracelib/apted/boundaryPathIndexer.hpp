@@ -1,9 +1,7 @@
 #ifndef TRACELIB_APTED_BOUNDARY_PATH_INDEXER_HPP
 #define TRACELIB_APTED_BOUNDARY_PATH_INDEXER_HPP
 
-#include <array>
 #include <cstddef>
-#include <stdexcept>
 #include <unordered_map>
 #include <vector>
 
@@ -11,321 +9,358 @@
 
 namespace aptedDetail {
 
-template <class NodeData>
-CCTNode<NodeData>* getOwningTreeRoot(CCTNode<NodeData>& node) {
-	CCTNode<NodeData>* root = &node;
-	while(root->parent != nullptr) {
-		root = root->parent;
-	}
-	return root;
-}
-
-template <class NodeData>
-struct BoundaryPathIndexer {
-	CCTNode<NodeData>* treeRoot = nullptr;
-	int currentNode = -1;
-	std::vector<CCTNode<NodeData>*> preLToNode{};
-	std::unordered_map<CCTNode<NodeData>*, int> preLByNode{};
-	std::vector<int> sizes{};
-	std::vector<int> parents{};
-	std::vector<std::vector<int>> children{};
-	std::vector<int> preLToLld{};
-	std::vector<int> preLToRld{};
-	std::vector<int> preLToPreR{};
-	std::vector<int> preRToPreL{};
-	std::vector<int> preLToPostL{};
-	std::vector<int> postLToPreL{};
-	std::vector<int> postLToLld{};
-	std::vector<int> preLToPostR{};
-	std::vector<int> postRToPreL{};
-	std::vector<int> postRToRld{};
-	std::vector<int> preLToLn{};
-	std::vector<int> preRToLn{};
-	// APTED strategy precomputation (NodeIndexer-style):
-	// - preLToKrSum: subproblem count proxy for left-path decomposition (spf_L)
-	// - preLToRevKrSum: subproblem count proxy for right-path decomposition (spf_R)
-	// - preLToDescSum: subproblem count proxy for inner-path decomposition (spf_A)
-	//
-	// These are structural metrics only. They do not change distance values by themselves;
-	// later strategy patches will consume them when porting full all-path strategy selection.
-	std::vector<unsigned long> preLToKrSum{};
-	std::vector<unsigned long> preLToRevKrSum{};
-	std::vector<unsigned long> preLToDescSum{};
-	// Node type flags used by APTED strategy DP:
-	// - nodeTypeL[x] is true when x is the leftmost child of its parent
-	// - nodeTypeR[x] is true when x is the rightmost child of its parent
-	std::vector<bool> nodeTypeL{};
-	std::vector<bool> nodeTypeR{};
-	// Tree-level shape counters from APTED (Information Systems 2016, Section 5.3).
-	// They are used to choose postorder-left vs postorder-right strategy traversal.
-	int lchl = 0;
-	int rchl = 0;
-	std::vector<unsigned long> preLToSumDelCost{};
-	std::vector<unsigned long> preLToSumInsCost{};
-
-	BoundaryPathIndexer() = default;
-
-	template <class CostModel>
-	explicit BoundaryPathIndexer(CCTNode<NodeData>& subtreeRoot, const CostModel& costModel) {
-		reset(subtreeRoot, costModel);
-	}
-
-	template <class CostModel>
-	void reset(CCTNode<NodeData>& subtreeRoot, const CostModel& costModel) {
-		treeRoot = getOwningTreeRoot(subtreeRoot);
-		preLToNode.clear();
-		preLByNode.clear();
-		sizes.clear();
-		parents.clear();
-		children.clear();
-		preLToLld.clear();
-		preLToRld.clear();
-		preLToPreR.clear();
-		preRToPreL.clear();
-		preLToPostL.clear();
-		postLToPreL.clear();
-		postLToLld.clear();
-		preLToPostR.clear();
-		postRToPreL.clear();
-		postRToRld.clear();
-		preLToLn.clear();
-		preRToLn.clear();
-		preLToKrSum.clear();
-		preLToRevKrSum.clear();
-		preLToDescSum.clear();
-		nodeTypeL.clear();
-		nodeTypeR.clear();
-		lchl = 0;
-		rchl = 0;
-		preLToSumDelCost.clear();
-		preLToSumInsCost.clear();
-
-		assignPreL(*treeRoot, -1);
-
-		preLToPreR.assign(preLToNode.size(), -1);
-		preRToPreL.assign(preLToNode.size(), -1);
-		preLToPostL.assign(preLToNode.size(), -1);
-		postLToPreL.assign(preLToNode.size(), -1);
-		postLToLld.assign(preLToNode.size(), -1);
-		preLToPostR.assign(preLToNode.size(), -1);
-		postRToPreL.assign(preLToNode.size(), -1);
-		postRToRld.assign(preLToNode.size(), -1);
-		preLToLn.assign(preLToNode.size(), -1);
-		preRToLn.assign(preLToNode.size(), -1);
-		preLToSumDelCost.assign(preLToNode.size(), 0);
-		preLToSumInsCost.assign(preLToNode.size(), 0);
-
-		int nextPreR = 0;
-		assignPreR(*treeRoot, nextPreR);
-		int nextPostL = 0;
-		assignPostL(*treeRoot, nextPostL);
-		int nextPostR = 0;
-		assignPostR(*treeRoot, nextPostR);
-		postTraversalIndexing(costModel);
-
-		currentNode = preLByNode.at(&subtreeRoot);
-	}
-
-	int getCurrentNode() const {
-		return currentNode;
-	}
-
-	void setCurrentNode(CCTNode<NodeData>& subtreeRoot) {
-		currentNode = preLByNode.at(&subtreeRoot);
-	}
-
-	bool isLeaf(int preL) const {
-		return children.at(preL).empty();
-	}
-
-	int getSize() const {
-		return static_cast<int>(preLToNode.size());
-	}
-
-private:
-	struct IndexMetrics {
-		int preL = -1;
-		int subtreeSize = 0;
-		// Sum of subtree sizes rooted at descendants including this subtree root.
-		unsigned long descendantSizeSum = 0;
-		// Sums propagated to the parent for keyroot-based strategy costs.
-		unsigned long krSizesSum = 0;
-		unsigned long revKrSizesSum = 0;
-	};
-
-	IndexMetrics assignPreL(CCTNode<NodeData>& node, int parentPreL) {
-		int preL = static_cast<int>(preLToNode.size());
-		preLToNode.push_back(&node);
-		preLByNode[&node] = preL;
-		sizes.push_back(1);
-		parents.push_back(parentPreL);
-		children.emplace_back();
-		preLToLld.push_back(preL);
-		preLToRld.push_back(preL);
-		preLToKrSum.push_back(0);
-		preLToRevKrSum.push_back(0);
-		preLToDescSum.push_back(0);
-		nodeTypeL.push_back(false);
-		nodeTypeR.push_back(false);
-
-		int subtreeSize = 1;
-		unsigned long descSizes = 0;
-		unsigned long krSizesSum = 0;
-		unsigned long revKrSizesSum = 0;
-		for(std::size_t childIndex = 0; childIndex < node.children.size(); ++childIndex) {
-			auto* child = node.children[childIndex];
-			IndexMetrics childMetrics = assignPreL(*child, preL);
-			int childPreL = childMetrics.preL;
-			children[preL].push_back(childPreL);
-			subtreeSize += childMetrics.subtreeSize;
-			descSizes += childMetrics.descendantSizeSum;
-
-			if(childIndex == 0) {
-				krSizesSum += childMetrics.krSizesSum;
-				nodeTypeL[childPreL] = true;
+	template <class NodeData>
+		CCTNode<NodeData>* getOwningTreeRoot(CCTNode<NodeData>& node) {
+			CCTNode<NodeData>* root = &node;
+			while(root->parent != nullptr) {
+				root = root->parent;
 			}
-			else {
-				krSizesSum += childMetrics.krSizesSum + static_cast<unsigned long>(childMetrics.subtreeSize);
-			}
-
-			if(childIndex + 1 == node.children.size()) {
-				revKrSizesSum += childMetrics.revKrSizesSum;
-				nodeTypeR[childPreL] = true;
-			}
-			else {
-				revKrSizesSum += childMetrics.revKrSizesSum + static_cast<unsigned long>(childMetrics.subtreeSize);
-			}
-		}
-		sizes[preL] = subtreeSize;
-
-		if(!children[preL].empty()) {
-			preLToLld[preL] = preLToLld[children[preL].front()];
-			preLToRld[preL] = preLToRld[children[preL].back()];
+			return root;
 		}
 
-		const unsigned long subtreeSizeAsUlong = static_cast<unsigned long>(subtreeSize);
-		const unsigned long currentDescSizes = descSizes + subtreeSizeAsUlong;
-		preLToDescSum[preL] = ((subtreeSizeAsUlong * (subtreeSizeAsUlong + 3UL)) / 2UL) - currentDescSizes;
-		preLToKrSum[preL] = krSizesSum + subtreeSizeAsUlong;
-		preLToRevKrSum[preL] = revKrSizesSum + subtreeSizeAsUlong;
+	template <class NodeData>
+		struct BoundaryPathIndexer {
+			// Stores the global root of the tree that this node belongs to
+			CCTNode<NodeData>* treeRoot = nullptr;
+			// preL id of the current subtree root
+			int currentNode = -1;
+			// maps preL id to the node object
+			std::vector<CCTNode<NodeData>*> preLToNode{};
+			// maps node object to preL id
+			std::unordered_map<CCTNode<NodeData>*, int> preLByNode{};
+			// subtree sizes
+			std::vector<int> sizes{};
+			// maps preL ids of each node to the preL id of its parent 
+			std::vector<int> parents{};
+			// preL ids of children in original order
+			std::vector<std::vector<int>> children{};
 
-		return IndexMetrics{
-			preL,
-			subtreeSize,
-			currentDescSizes,
-			krSizesSum,
-			revKrSizesSum
-		};
-	}
+			// maps of ids from one traversal to another traversal
+			std::vector<int> preLToPreR{};
+			std::vector<int> preRToPreL{};
+			std::vector<int> preLToPostL{};
+			std::vector<int> postLToPreL{};
+			std::vector<int> preLToPostR{};
+			std::vector<int> postRToPreL{};
 
-	void assignPostL(CCTNode<NodeData>& node, int& nextPostL) {
-		for(auto* child : node.children) {
-			assignPostL(*child, nextPostL);
-		}
+			// maps preL to the leftmost/rightmost leaf descendant
+			std::vector<int> preLToLld{};
+			std::vector<int> preLToRld{};
 
-		int preL = preLByNode.at(&node);
-		preLToPostL[preL] = nextPostL;
-		postLToPreL[nextPostL] = preL;
-		postLToLld[nextPostL] = preLToPostL[preLToLld[preL]];
-		++nextPostL;
-	}
+			// maps postR/postL to the rightmost/leftmost leaf descendant
+			std::vector<int> postRToRld{};
+			std::vector<int> postLToLld{};
 
-	void assignPostR(CCTNode<NodeData>& node, int& nextPostR) {
-		for(auto it = node.children.rbegin(); it != node.children.rend(); ++it) {
-			assignPostR(**it, nextPostR);
-		}
+			// previous leaf in preL order
+			std::vector<int> preLToLn{};
+			// previous leaf in preR order
+			std::vector<int> preRToLn{};
 
-		int preL = preLByNode.at(&node);
-		preLToPostR[preL] = nextPostR;
-		postRToPreL[nextPostR] = preL;
-		postRToRld[nextPostR] = preLToPostR[preLToRld[preL]];
-		++nextPostR;
-	}
+			// Estimates used to compare the cost of left-path vs. right-path vs inner-path decomposition
+			// during strategy computation
 
-	void assignPreR(CCTNode<NodeData>& node, int& nextPreR) {
-		int preL = preLByNode.at(&node);
-		preLToPreR[preL] = nextPreR;
-		preRToPreL[nextPreR] = preL;
-		++nextPreR;
+			// Sum of subtree sizes of all left-path keyroots in the subtree rooted at preL
+			std::vector<unsigned long> preLToKrSum{};
+			// Sum of subtree sizes of all right-path keyroots in the subtree rooted at preL
+			std::vector<unsigned long> preLToRevKrSum{};
 
-		for(auto it = node.children.rbegin(); it != node.children.rend(); ++it) {
-			assignPreR(**it, nextPreR);
-		}
-	}
+			// Subproblem count for inner-path decomposition
+			// For subtree x, this is n * (n + 3) / 2 minus the sum of sizes[y];
+			// over all descendants y of x, including x itself.
+			std::vector<unsigned long> preLToDescSum{}; 
 
-	template <class CostModel>
-	void postTraversalIndexing(const CostModel& costModel) {
-		int currentLeaf = -1;
-		for(int i = 0; i < getSize(); ++i) {
-			preLToLn[i] = currentLeaf;
-			const bool leaf = isLeaf(i);
-			if(leaf) {
-				currentLeaf = i;
+			// nodeTypeL[x] is true when x is the leftmost child of its parent
+			std::vector<bool> nodeTypeL{};
+			// nodeTypeR[x] is true when x is the rightmost child of its parent
+			std::vector<bool> nodeTypeR{};
+			// Used to choose postorder-left vs postorder-right strategy traversal.
+			int leafLeftmostChildCount = 0;
+			int leafRightmostChildCount = 0;
+
+			// preL map to the cost of inserting/deleting whole subtree.
+			// is just cost(Insert|Delete) * sizes[x] for constant delete and insert cost, but that does not apply
+			// if we want to support arbitrary cost models
+			std::vector<unsigned long> preLToSumDelCost{};
+			std::vector<unsigned long> preLToSumInsCost{};
+
+			BoundaryPathIndexer() = default;
+
+			template <class CostModel>
+				explicit BoundaryPathIndexer(CCTNode<NodeData>& subtreeRoot, const CostModel& costModel) {
+					reset(subtreeRoot, costModel);
+				}
+
+			template <class CostModel>
+				void reset(CCTNode<NodeData>& subtreeRoot, const CostModel& costModel) {
+					treeRoot = getOwningTreeRoot(subtreeRoot);
+					preLToNode.clear();
+					preLByNode.clear();
+					sizes.clear();
+					parents.clear();
+					children.clear();
+					preLToLld.clear();
+					preLToRld.clear();
+					preLToPreR.clear();
+					preRToPreL.clear();
+					preLToPostL.clear();
+					postLToPreL.clear();
+					postLToLld.clear();
+					preLToPostR.clear();
+					postRToPreL.clear();
+					postRToRld.clear();
+					preLToLn.clear();
+					preRToLn.clear();
+					preLToKrSum.clear();
+					preLToRevKrSum.clear();
+					preLToDescSum.clear();
+					nodeTypeL.clear();
+					nodeTypeR.clear();
+					leafLeftmostChildCount = 0;
+					leafRightmostChildCount = 0;
+					preLToSumDelCost.clear();
+					preLToSumInsCost.clear();
+
+					assignPreL(*treeRoot, -1);
+
+					preLToPreR.assign(preLToNode.size(), -1);
+					preRToPreL.assign(preLToNode.size(), -1);
+					preLToPostL.assign(preLToNode.size(), -1);
+					postLToPreL.assign(preLToNode.size(), -1);
+					postLToLld.assign(preLToNode.size(), -1);
+					preLToPostR.assign(preLToNode.size(), -1);
+					postRToPreL.assign(preLToNode.size(), -1);
+					postRToRld.assign(preLToNode.size(), -1);
+					preLToLn.assign(preLToNode.size(), -1);
+					preRToLn.assign(preLToNode.size(), -1);
+					preLToSumDelCost.assign(preLToNode.size(), 0);
+					preLToSumInsCost.assign(preLToNode.size(), 0);
+
+					int nextPreR = 0;
+					assignPreR(*treeRoot, nextPreR);
+					int nextPostL = 0;
+					assignPostL(*treeRoot, nextPostL);
+					int nextPostR = 0;
+					assignPostR(*treeRoot, nextPostR);
+					postTraversalIndexing(costModel);
+
+					currentNode = preLByNode.at(&subtreeRoot);
+				}
+
+			int getCurrentNode() const {
+				return currentNode;
 			}
-			if(leaf) {
-				int parent = parents[i];
-				if(parent > -1) {
-					if(parent + 1 == i) {
-						++lchl;
+
+			void setCurrentNode(CCTNode<NodeData>& subtreeRoot) {
+				currentNode = preLByNode.at(&subtreeRoot);
+			}
+
+			bool isLeaf(int preL) const {
+				return children.at(preL).empty();
+			}
+
+			int getSize() const {
+				return static_cast<int>(preLToNode.size());
+			}
+
+			private:
+			// Return value of assignPreL that allows children to propagate computed values to their parent
+			struct IndexMetrics {
+				int preL = -1;
+				int subtreeSize = 0;
+				// Sum of subtree sizes rooted at descendants including this subtree root.
+				unsigned long descendantSizeSum = 0;
+				// Sums propagated to the parent for keyroot-based strategy costs.
+				unsigned long krSizesSum = 0;
+				unsigned long revKrSizesSum = 0;
+			};
+
+			IndexMetrics assignPreL(CCTNode<NodeData>& node, int parentPreL) {
+				// Store initial values for the root
+				int preL = static_cast<int>(preLToNode.size());
+				preLToNode.push_back(&node);
+				preLByNode[&node] = preL;
+				sizes.push_back(1);
+				parents.push_back(parentPreL);
+				children.emplace_back();
+				preLToLld.push_back(preL);
+				preLToRld.push_back(preL);
+				preLToKrSum.push_back(0);
+				preLToRevKrSum.push_back(0);
+				preLToDescSum.push_back(0);
+				nodeTypeL.push_back(false);
+				nodeTypeR.push_back(false);
+
+				int subtreeSize = 1;
+				unsigned long descSizes = 0;
+				unsigned long krSizesSum = 0;
+				unsigned long revKrSizesSum = 0;
+				// Recursively call indexing for children
+				for(std::size_t childIndex = 0; childIndex < node.children.size(); ++childIndex) {
+					auto* child = node.children[childIndex];
+					// Get the child metrics as the return value and propagate to parent 
+					IndexMetrics childMetrics = assignPreL(*child, preL);
+					int childPreL = childMetrics.preL;
+					children[preL].push_back(childPreL);
+					subtreeSize += childMetrics.subtreeSize;
+					descSizes += childMetrics.descendantSizeSum;
+
+					// Only count leftmost child's keyroot sum contribution for left-path decomposition
+					if(childIndex == 0) {
+						krSizesSum += childMetrics.krSizesSum;
+						nodeTypeL[childPreL] = true;
 					}
-					else if(preLToPreR[parent] + 1 == preLToPreR[i]) {
-						++rchl;
+					// Also add subtree size only if the child is a side-branch keyroot
+					else {
+						krSizesSum += childMetrics.krSizesSum + static_cast<unsigned long>(childMetrics.subtreeSize);
 					}
+
+					// Same idea for reverse keyroot sum, rightmost child and right-path decomposition
+					if(childIndex + 1 == node.children.size()) {
+						revKrSizesSum += childMetrics.revKrSizesSum;
+						nodeTypeR[childPreL] = true;
+					}
+					else {
+						revKrSizesSum += childMetrics.revKrSizesSum + static_cast<unsigned long>(childMetrics.subtreeSize);
+					}
+				}
+				sizes[preL] = subtreeSize;
+
+				// For leaves, the leftmost leaf descendant is just the leaf itself
+				if(!children[preL].empty()) {
+					// For non-leaves: take the leftmost leaf descendant of the leftmost child
+					preLToLld[preL] = preLToLld[children[preL].front()];
+					// an the rightmost leaf descendat of the rightmost child
+					preLToRld[preL] = preLToRld[children[preL].back()];
+				}
+
+				const unsigned long subtreeSizeAsUlong = static_cast<unsigned long>(subtreeSize);
+				const unsigned long currentDescSizes = descSizes + subtreeSizeAsUlong;
+				// RTED: Lemma 1 - Number of the subforests in the full path decomposition formula
+				preLToDescSum[preL] = ((subtreeSizeAsUlong * (subtreeSizeAsUlong + 3UL)) / 2UL) - currentDescSizes;
+				preLToKrSum[preL] = krSizesSum + subtreeSizeAsUlong;
+				preLToRevKrSum[preL] = revKrSizesSum + subtreeSizeAsUlong;
+
+				return IndexMetrics{
+					preL,
+						subtreeSize,
+						currentDescSizes,
+						krSizesSum,
+						revKrSizesSum
+				};
+			}
+
+			void assignPostL(CCTNode<NodeData>& node, int& nextPostL) {
+				// For post-order, go depth-first
+				for(auto* child : node.children) {
+					assignPostL(*child, nextPostL);
+				}
+
+				int preL = preLByNode.at(&node);
+				preLToPostL[preL] = nextPostL;
+				postLToPreL[nextPostL] = preL;
+				// translating the already-known leftmost-leaf descendant relation from preL coordinates into postL
+				// coordinates, because left single-path function operates in postorder-left ranges
+				postLToLld[nextPostL] = preLToPostL[preLToLld[preL]];
+				++nextPostL;
+			}
+
+			void assignPostR(CCTNode<NodeData>& node, int& nextPostR) {
+				// Mirrored assignPostL for right-to-left postorder
+				for(auto it = node.children.rbegin(); it != node.children.rend(); ++it) {
+					assignPostR(**it, nextPostR);
+				}
+
+				int preL = preLByNode.at(&node);
+				preLToPostR[preL] = nextPostR;
+				postRToPreL[nextPostR] = preL;
+				postRToRld[nextPostR] = preLToPostR[preLToRld[preL]];
+				++nextPostR;
+			}
+
+			void assignPreR(CCTNode<NodeData>& node, int& nextPreR) {
+				int preL = preLByNode.at(&node);
+				preLToPreR[preL] = nextPreR;
+				preRToPreL[nextPreR] = preL;
+				++nextPreR;
+
+				for(auto it = node.children.rbegin(); it != node.children.rend(); ++it) {
+					assignPreR(**it, nextPreR);
 				}
 			}
 
-			int nodeForSum = getSize() - i - 1;
-			int parentForSum = parents[nodeForSum];
-			const CCTNode<NodeData>& currentNodeRef = *preLToNode[nodeForSum];
-			preLToSumDelCost[nodeForSum] += costDelete(costModel, currentNodeRef);
-			preLToSumInsCost[nodeForSum] += costInsert(costModel, currentNodeRef);
-			if(parentForSum > -1) {
-				preLToSumDelCost[parentForSum] += preLToSumDelCost[nodeForSum];
-				preLToSumInsCost[parentForSum] += preLToSumInsCost[nodeForSum];
-			}
-		}
+			template <class CostModel>
+				void postTraversalIndexing(const CostModel& costModel) {
+					int currentLeaf = -1;
+					// store the previous leaf seen in left-to-right preorder
+					for(int i = 0; i < getSize(); ++i) {
+						preLToLn[i] = currentLeaf;
+						const bool leaf = isLeaf(i);
+						if(leaf) {
+							currentLeaf = i;
+							int parent = parents[i];
+							if(parent > -1) {
+								// parent + 1 in left-preorder is the leftmost child of parent
+								// if it is also a leaf, record it as a leftmost child leaf
+								if(parent + 1 == i) {
+									++leafLeftmostChildCount;
+								}
+								// similar for rightmost child
+								else if(preLToPreR[parent] + 1 == preLToPreR[i]) {
+									++leafRightmostChildCount;
+								}
+							}
+						}
 
-		currentLeaf = -1;
-		for(int i = 0; i < getSize(); ++i) {
-			preRToLn[i] = currentLeaf;
-			if(isLeaf(preRToPreL[i])) {
-				currentLeaf = i;
-			}
-		}
-	}
-};
+						// Accumulate whole subtree insert/delete costs
+						int nodeForSum = getSize() - i - 1;
+						int parentForSum = parents[nodeForSum];
+						const CCTNode<NodeData>& currentNode = *preLToNode[nodeForSum];
+						preLToSumDelCost[nodeForSum] += costDelete(costModel, currentNode);
+						preLToSumInsCost[nodeForSum] += costInsert(costModel, currentNode);
+						if(parentForSum > -1) {
+							preLToSumDelCost[parentForSum] += preLToSumDelCost[nodeForSum];
+							preLToSumInsCost[parentForSum] += preLToSumInsCost[nodeForSum];
+						}
+					}
 
-template <class NodeData>
-class BoundaryPathIndexerCache {
-public:
-	template <class CostModel>
-	BoundaryPathIndexer<NodeData>& forSubtree(
-		CCTNode<NodeData>& subtreeRoot,
-		std::size_t slot,
-		const CostModel& costModel
-	) {
-		if(slot >= 2) {
-			throw std::out_of_range("BoundaryPathIndexerCache slot out of range");
-		}
-		CCTNode<NodeData>* treeRoot = getOwningTreeRoot(subtreeRoot);
-		auto& cachedIndexers = indexers[treeRoot];
-		BoundaryPathIndexer<NodeData>& indexer = cachedIndexers[slot];
-		if(indexer.treeRoot != treeRoot) {
-			indexer.reset(*treeRoot, costModel);
-		}
-		indexer.setCurrentNode(subtreeRoot);
-		return indexer;
-	}
+					// store the previous seen leaf in right-to-left preorder
+					currentLeaf = -1;
+					for(int i = 0; i < getSize(); ++i) {
+						preRToLn[i] = currentLeaf;
+						if(isLeaf(preRToPreL[i])) {
+							currentLeaf = i;
+						}
+					}
+				}
+		};
 
-	void clear() {
-		indexers.clear();
-	}
+	// Caches one BoundaryPathIndexer per owning tree root
+	template <class NodeData>
+		class BoundaryPathIndexerCache {
+			public:
+				template <class CostModel>
+					// Get the correct indexer for a subtree
+					// Provides the precomputed indexer values cheaply to single-path functions
+					BoundaryPathIndexer<NodeData>& forSubtree(
+							CCTNode<NodeData>& subtreeRoot,
+							const CostModel& costModel
+							) {
+						CCTNode<NodeData>* treeRoot = getOwningTreeRoot(subtreeRoot);
+						BoundaryPathIndexer<NodeData>& indexer = indexers[treeRoot];
+						if(indexer.treeRoot != treeRoot) {
+							indexer.reset(*treeRoot, costModel);
+						}
+						indexer.setCurrentNode(subtreeRoot);
+						return indexer;
+					}
 
-private:
-	// Separate left/right slots keep current subtree state independent even when both
-	// operands come from the same owning tree.
-	std::unordered_map<CCTNode<NodeData>*, std::array<BoundaryPathIndexer<NodeData>, 2>> indexers{};
-};
+				void clear() {
+					indexers.clear();
+				}
+
+			private:
+				std::unordered_map<CCTNode<NodeData>*, BoundaryPathIndexer<NodeData>> indexers{};
+		};
 
 } // namespace aptedDetail
 

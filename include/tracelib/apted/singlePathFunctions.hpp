@@ -888,8 +888,8 @@ unsigned long runDeltaSinglePath(
 	int explicitPathLeafPreL = -1,
 	bool treesSwapped = false
 ) {
-	BoundaryPathIndexer<NodeData>& leftIndexer = indexerCache.forSubtree(F, 0, costModel);
-	BoundaryPathIndexer<NodeData>& rightIndexer = indexerCache.forSubtree(G, 1, costModel);
+	BoundaryPathIndexer<NodeData>& leftIndexer = indexerCache.forSubtree(F, costModel);
+	BoundaryPathIndexer<NodeData>& rightIndexer = indexerCache.forSubtree(G, costModel);
 
 	// Dispatch to the path-specific single-path function chosen by the optimal
 	// strategy. When treesSwapped is true, SPF kernels must keep the global delta

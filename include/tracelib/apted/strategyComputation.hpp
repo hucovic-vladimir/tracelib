@@ -433,7 +433,7 @@ EncodedAptedStrategyTable computeOptStrategyAllPaths(
 ) {
 	// Heuristic from APTED (Section 5.3): use postL strategy when the tree has
 	// fewer leftmost-child leaves than rightmost-child leaves, otherwise postR.
-	if(leftIndexer.lchl < leftIndexer.rchl) {
+	if(leftIndexer.leafLeftmostChildCount < leftIndexer.leafRightmostChildCount) {
 		return computeOptStrategyPostL(leftIndexer, rightIndexer);
 	}
 	return computeOptStrategyPostR(leftIndexer, rightIndexer);
