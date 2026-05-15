@@ -4,7 +4,6 @@
 #include <optional>
 #include <stdexcept>
 #include <unordered_map>
-
 #include <tracelib/apted/common.hpp>
 #include <tracelib/apted/dpTable.hpp>
 #include <tracelib/apted/strategyTable.hpp>
@@ -321,20 +320,12 @@ private:
 		strategyTable = strategyComputation.getOptimalStrategy();
 
 		computeAllPaths(*leftTree.getRootNode(), *rightTree.getRootNode());
-		distanceTable.dumpDiagnostics("FINAL distance table");
 		return distanceTable.readOriented(*leftTree.getRootNode(), *rightTree.getRootNode());
 	}
 
 	void computeAllPaths(CCTNode<NodeData>& leftRoot, CCTNode<NodeData>& rightRoot) {
 		const unsigned long distance = computeDistanceAllPaths(leftRoot, rightRoot);
 		distanceTable.writeOriented(leftRoot, rightRoot, distance);
-		distanceTable.dumpDiagnostics(
-			"After subtree pair (" + leftRoot.functionName + " [post=" +
-			std::to_string(leftRoot.postOrderId) + "], " +
-			rightRoot.functionName + " [post=" +
-			std::to_string(rightRoot.postOrderId) + "]) distance=" +
-			std::to_string(distance)
-		);
 	}
 
 	unsigned long computeDistanceAllPaths(CCTNode<NodeData>& leftRoot, CCTNode<NodeData>& rightRoot) {

@@ -45,6 +45,7 @@ public:
 		NodeData* data = nullptr;
 
 		unsigned long postOrderId = 0;
+		unsigned long subtreeSize = 0;
 		// Transient algorithmic label id used by APTED hot paths. It is assigned per
 		// tree-pair run so unit-cost rename checks can compare integers instead of
 		// repeatedly comparing function-name strings in the innermost DP loops.
@@ -798,6 +799,10 @@ void CCTree<NodeData>::assignPostOrderIds() {
 	unsigned i = 0;
 	for(auto it = this->postOrderBegin(); it != this->postOrderEnd(); ++it) {
 		it->postOrderId = i++;
+		it->subtreeSize = 1;
+		for(auto* child : it->children) {
+			it->subtreeSize += child->subtreeSize;
+		}
 	}
 }
 
