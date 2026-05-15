@@ -19,6 +19,7 @@
 #include <boost/serialization/export.hpp>
 
 #include "utils.hpp"
+#include "apted/dpTableStorage.hpp"
 
 #define AUXILIARY_ROOT_NAME ".ROOT"
 
@@ -344,9 +345,17 @@ public:
     unsigned long aptedDistance(CCTree<NodeData>& other);
     template<class CostModel>
     unsigned long aptedDistance(CCTree<NodeData>& other, CostModel costModel);
+    template<aptedDetail::IsTableStorage Storage>
+    unsigned long aptedDistance(CCTree<NodeData>& other, Storage);
+    template<class CostModel, aptedDetail::IsTableStorage Storage>
+    unsigned long aptedDistance(CCTree<NodeData>& other, CostModel costModel, Storage);
     TreeEditDistance<NodeData> aptedEditScript(CCTree<NodeData>& other);
     template<class CostModel>
     TreeEditDistance<NodeData> aptedEditScript(CCTree<NodeData>& other, CostModel costModel);
+    template<aptedDetail::IsTableStorage Storage>
+    TreeEditDistance<NodeData> aptedEditScript(CCTree<NodeData>& other, Storage);
+    template<class CostModel, aptedDetail::IsTableStorage Storage>
+    TreeEditDistance<NodeData> aptedEditScript(CCTree<NodeData>& other, CostModel costModel, Storage);
 
     /**
      * @brief Form string representation of the tree.

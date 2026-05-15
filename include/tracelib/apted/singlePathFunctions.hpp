@@ -13,13 +13,13 @@
 
 namespace aptedDetail::singlePath {
 
-template <class NodeData, class CostModel>
+template <class NodeData, class Storage, class CostModel>
 unsigned long getBoundaryDeltaValue(
 	const BoundaryPathIndexer<NodeData>& leftIndexer,
 	int leftPreL,
 	const BoundaryPathIndexer<NodeData>& rightIndexer,
 	int rightPreL,
-	const DPTable<NodeData>& delta,
+	const DPTable<NodeData, Storage>& delta,
 	const CostModel& costModel,
 	bool treesSwapped = false
 ) {
@@ -94,14 +94,14 @@ int computeRevKeyRoots(
 	return index;
 }
 
-template <class NodeData, class CostModel>
+template <class NodeData, class Storage, class CostModel>
 void treeEditDistLeft(
 	const BoundaryPathIndexer<NodeData>& leftIndexer,
 	const BoundaryPathIndexer<NodeData>& rightIndexer,
 	int leftSubtree,
 	int rightSubtree,
 	std::vector<std::vector<unsigned long>>& forestdist,
-	DPTable<NodeData>& delta,
+	DPTable<NodeData, Storage>& delta,
 	const CostModel& costModel,
 	bool treesSwapped = false
 ) {
@@ -171,14 +171,14 @@ void treeEditDistLeft(
 	}
 }
 
-template <class NodeData, class CostModel>
+template <class NodeData, class Storage, class CostModel>
 void treeEditDistRight(
 	const BoundaryPathIndexer<NodeData>& leftIndexer,
 	const BoundaryPathIndexer<NodeData>& rightIndexer,
 	int leftSubtree,
 	int rightSubtree,
 	std::vector<std::vector<unsigned long>>& forestdist,
-	DPTable<NodeData>& delta,
+	DPTable<NodeData, Storage>& delta,
 	const CostModel& costModel,
 	bool treesSwapped = false
 ) {
@@ -248,11 +248,11 @@ void treeEditDistRight(
 	}
 }
 
-template <class NodeData>
+template <class NodeData, class Storage>
 unsigned long spfL(
 	BoundaryPathIndexer<NodeData>& leftIndexer,
 	BoundaryPathIndexer<NodeData>& rightIndexer,
-	DPTable<NodeData>& delta,
+	DPTable<NodeData, Storage>& delta,
 	const auto& costModel,
 	bool treesSwapped = false
 ) {
@@ -287,11 +287,11 @@ unsigned long spfL(
 	return forestdist[leftIndexer.sizes[leftCurrent]][rightIndexer.sizes[rightCurrent]];
 }
 
-template <class NodeData>
+template <class NodeData, class Storage>
 unsigned long spfL(
 	CCTNode<NodeData>& leftSubtreeRoot,
 	CCTNode<NodeData>& rightSubtreeRoot,
-	DPTable<NodeData>& delta,
+	DPTable<NodeData, Storage>& delta,
 	const auto& costModel,
 	bool treesSwapped = false
 ) {
@@ -300,11 +300,11 @@ unsigned long spfL(
 	return spfL(leftIndexer, rightIndexer, delta, costModel, treesSwapped);
 }
 
-template <class NodeData>
+template <class NodeData, class Storage>
 unsigned long spfR(
 	BoundaryPathIndexer<NodeData>& leftIndexer,
 	BoundaryPathIndexer<NodeData>& rightIndexer,
-	DPTable<NodeData>& delta,
+	DPTable<NodeData, Storage>& delta,
 	const auto& costModel,
 	bool treesSwapped = false
 ) {
@@ -339,11 +339,11 @@ unsigned long spfR(
 	return forestdist[leftIndexer.sizes[leftCurrent]][rightIndexer.sizes[rightCurrent]];
 }
 
-template <class NodeData>
+template <class NodeData, class Storage>
 unsigned long spfR(
 	CCTNode<NodeData>& leftSubtreeRoot,
 	CCTNode<NodeData>& rightSubtreeRoot,
-	DPTable<NodeData>& delta,
+	DPTable<NodeData, Storage>& delta,
 	const auto& costModel,
 	bool treesSwapped = false
 ) {
@@ -406,13 +406,13 @@ std::vector<CCTNode<NodeData>*> getRelevantSubtreesForEncodedPath(
 	return relevantSubtrees;
 }
 
-template <class NodeData>
+template <class NodeData, class Storage>
 unsigned long spfA(
 	BoundaryPathIndexer<NodeData>& it1,
 	BoundaryPathIndexer<NodeData>& it2,
 	int pathID,
 	PathType pathType,
-	DPTable<NodeData>& delta,
+	DPTable<NodeData, Storage>& delta,
 	const auto& costModel,
 	bool treesSwapped = false
 ) {
@@ -877,12 +877,12 @@ unsigned long spfA(
 	return minCost;
 }
 
-template <class NodeData, class CostModel>
+template <class NodeData, class Storage, class CostModel>
 unsigned long runDeltaSinglePath(
 	CCTNode<NodeData>& F,
 	CCTNode<NodeData>& G,
 	PathType gammaType,
-	DPTable<NodeData>& dp,
+	DPTable<NodeData, Storage>& dp,
 	BoundaryPathIndexerCache<NodeData>& indexerCache,
 	const CostModel& costModel,
 	int explicitPathLeafPreL = -1,
@@ -909,12 +909,12 @@ unsigned long runDeltaSinglePath(
 	return spfA(leftIndexer, rightIndexer, explicitPathLeafPreL, gammaType, dp, costModel, treesSwapped);
 }
 
-template <class NodeData, class CostModel>
+template <class NodeData, class Storage, class CostModel>
 unsigned long runDeltaSinglePath(
 	CCTNode<NodeData>& F,
 	CCTNode<NodeData>& G,
 	PathType gammaType,
-	DPTable<NodeData>& dp,
+	DPTable<NodeData, Storage>& dp,
 	const CostModel& costModel,
 	int explicitPathLeafPreL = -1,
 	bool treesSwapped = false

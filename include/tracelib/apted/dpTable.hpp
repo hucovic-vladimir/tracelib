@@ -1,25 +1,23 @@
 #ifndef TRACELIB_APTED_DP_TABLE_HPP
 #define TRACELIB_APTED_DP_TABLE_HPP
 
-#include <algorithm>
-#include <cstddef>
 #include <iostream>
 #include <limits>
 #include <string>
 #include <unordered_map>
-#include <vector>
 
+#include <tracelib/apted/dpTableStorage.hpp>
 #include <tracelib/callingContextTree.hpp>
 
 namespace aptedDetail {
 
-template <class NodeData>
+template <class NodeData, class Storage = DenseTableStorage>
 struct DPTable {
 	using Node = CCTNode<NodeData>;
 	using value_type = unsigned long;
 	static constexpr value_type UNINITIALIZED = std::numeric_limits<value_type>::max();
 
-	std::vector<std::vector<value_type>> data{};
+	Storage storage{};
 
 	DPTable() = default;
 
@@ -28,40 +26,40 @@ struct DPTable {
 	}
 
 	void reset(std::size_t rows, std::size_t cols, value_type initValue = 0) {
-		data = std::vector<std::vector<value_type>>(rows, std::vector<value_type>(cols, initValue));
+		storage.reset(rows, cols, initValue);
 	}
 
 	bool empty() const {
-		return data.empty() || data.front().empty();
+		return storage.empty();
 	}
 
 	std::size_t rows() const {
-		return data.size();
+		return storage.rows();
 	}
 
 	std::size_t cols() const {
-		return data.empty() ? 0 : data.front().size();
+		return storage.cols();
 	}
 
 	void fill(value_type value) {
-		for(auto& row : data) {
-			std::fill(row.begin(), row.end(), value);
-		}
+		storage.fill(value);
 	}
 
 	value_type& at(std::size_t row, std::size_t col) {
-		return data.at(row).at(col);
+		return storage.at(row, col);
 	}
 
-	const value_type& at(std::size_t row, std::size_t col) const {
-		return data.at(row).at(col);
+	value_type at(std::size_t row, std::size_t col) const {
+		return storage.at(row, col);
 	}
 
 	bool containsOriented(const Node& leftNode, const Node& rightNode, bool treesSwapped = false) const {
 		const Node& rowNode = treesSwapped ? rightNode : leftNode;
 		const Node& colNode = treesSwapped ? leftNode : rightNode;
-		return static_cast<std::size_t>(rowNode.postOrderId) < rows() &&
-			static_cast<std::size_t>(colNode.postOrderId) < cols();
+		return storage.contains(
+			static_cast<std::size_t>(rowNode.postOrderId),
+			static_cast<std::size_t>(colNode.postOrderId)
+		);
 	}
 
 	value_type readOriented(const Node& leftNode, const Node& rightNode, bool treesSwapped = false) const {
@@ -79,37 +77,40 @@ struct DPTable {
 		const std::size_t rowIndex = static_cast<std::size_t>(rowNode.postOrderId);
 		const std::size_t colIndex = static_cast<std::size_t>(colNode.postOrderId);
 		if(rowIndex < rows() && colIndex < cols()) {
-			at(rowIndex, colIndex) = value;
+			storage.set(rowIndex, colIndex, value);
 		}
 	}
 
 	void dumpDiagnostics(const std::string& label) const {
-		std::cout << "[APTED-DPTable] " << label << " (" << rows() << " x " << cols() << ")\n";
+		std::cerr << "[APTED-DPTable] " << label << " (" << rows() << " x " << cols() << ")\n";
 		if(empty()) {
-			std::cout << "[APTED-DPTable]   (empty)\n";
+			std::cerr << "[APTED-DPTable]   (empty)\n";
 			return;
 		}
 
-		std::cout << "[APTED-DPTable]      ";
+		std::cerr << "[APTED-DPTable]      ";
 		for(std::size_t col = 0; col < cols(); ++col) {
-			std::cout << col << "\t";
+			std::cerr << col << "\t";
 		}
-		std::cout << "\n";
-
-		for(std::size_t row = 0; row < rows(); ++row) {
-			std::cout << "[APTED-DPTable]  " << row << " | ";
-			for(std::size_t col = 0; col < cols(); ++col) {
-				std::cout << data[row][col] << "\t";
-			}
-			std::cout << "\n";
-		}
+		std::cerr << "\n";
 
 		std::unordered_map<value_type, std::size_t> frequency;
-		for(const auto& row : data) {
-			for(const auto& val : row) {
-				++frequency[val];
+		std::size_t storedCells = 0;
+		for(std::size_t row = 0; row < rows(); ++row) {
+			std::cerr << "[APTED-DPTable]  " << row << " | ";
+			for(std::size_t col = 0; col < cols(); ++col) {
+				if(storage.hasEntry(row, col)) {
+					value_type val = storage.at(row, col);
+					std::cerr << val << "\t";
+					++frequency[val];
+					++storedCells;
+				} else {
+					std::cerr << "-\t";
+				}
 			}
+			std::cerr << "\n";
 		}
+
 		value_type mostCommonValue = 0;
 		std::size_t highestCount = 0;
 		for(const auto& [val, count] : frequency) {
@@ -118,9 +119,10 @@ struct DPTable {
 				mostCommonValue = val;
 			}
 		}
-		std::cout << "[APTED-DPTable]   Most common value: " << mostCommonValue
+		std::cerr << "[APTED-DPTable]   Most common value: " << mostCommonValue
 				  << " (occurs " << highestCount << " times out of "
-				  << (rows() * cols()) << " cells)\n";
+				  << storedCells << " stored cells, "
+				  << (rows() * cols()) << " total cells)\n";
 	}
 };
 

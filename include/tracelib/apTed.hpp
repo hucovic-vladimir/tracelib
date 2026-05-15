@@ -14,11 +14,11 @@
 
 namespace aptedDetail {
 
-template <class NodeData, class CostModel>
+template <class NodeData, class Storage, class CostModel>
 void appendTreeEditScriptFromKnownDistances(
 	CCTNode<NodeData>& leftRoot,
 	CCTNode<NodeData>& rightRoot,
-	const DPTable<NodeData>& delta,
+	const DPTable<NodeData, Storage>& delta,
 	BoundaryPathIndexer<NodeData>& leftIndexer,
 	BoundaryPathIndexer<NodeData>& rightIndexer,
 	const CostModel& costModel,
@@ -60,22 +60,22 @@ unsigned long getSubtreeInsertCost(const BoundaryPathIndexer<NodeData>& indexer,
 	return indexer.preLToSumInsCost.at(indexer.preLByNode.at(&root));
 }
 
-template <class NodeData, class CostModel>
+template <class NodeData, class Storage, class CostModel>
 unsigned long getKnownMappedTreeDistanceFromDelta(
 	CCTNode<NodeData>& leftRoot,
 	CCTNode<NodeData>& rightRoot,
-	const DPTable<NodeData>& delta,
+	const DPTable<NodeData, Storage>& delta,
 	const CostModel& costModel
 ) {
 	// During GTED, delta stores the forest distance below the two subtree roots.
 	return delta.readOriented(leftRoot, rightRoot) + costMatch(costModel, leftRoot, rightRoot);
 }
 
-template <class NodeData, class CostModel>
+template <class NodeData, class Storage, class CostModel>
 ForestDistanceMatrix<NodeData> computeKnownForestDistanceMatrix(
 	CCTNode<NodeData>& leftRoot,
 	CCTNode<NodeData>& rightRoot,
-	const DPTable<NodeData>& delta,
+	const DPTable<NodeData, Storage>& delta,
 	const BoundaryPathIndexer<NodeData>& leftIndexer,
 	const BoundaryPathIndexer<NodeData>& rightIndexer,
 	const CostModel& costModel
@@ -140,11 +140,11 @@ ForestDistanceMatrix<NodeData> computeKnownForestDistanceMatrix(
 	return forestdist;
 }
 
-template <class NodeData, class CostModel>
+template <class NodeData, class Storage, class CostModel>
 void appendMappedTreeEditScriptFromKnownDistances(
 	CCTNode<NodeData>& leftRoot,
 	CCTNode<NodeData>& rightRoot,
-	const DPTable<NodeData>& delta,
+	const DPTable<NodeData, Storage>& delta,
 	BoundaryPathIndexer<NodeData>& leftIndexer,
 	BoundaryPathIndexer<NodeData>& rightIndexer,
 	const CostModel& costModel,
@@ -224,11 +224,11 @@ void appendMappedTreeEditScriptFromKnownDistances(
 	);
 }
 
-template <class NodeData, class CostModel>
+template <class NodeData, class Storage, class CostModel>
 void appendTreeEditScriptFromKnownDistances(
 	CCTNode<NodeData>& leftRoot,
 	CCTNode<NodeData>& rightRoot,
-	const DPTable<NodeData>& delta,
+	const DPTable<NodeData, Storage>& delta,
 	BoundaryPathIndexer<NodeData>& leftIndexer,
 	BoundaryPathIndexer<NodeData>& rightIndexer,
 	const CostModel& costModel,
@@ -245,11 +245,11 @@ void appendTreeEditScriptFromKnownDistances(
 	);
 }
 
-template <class NodeData, class CostModel>
+template <class NodeData, class Storage, class CostModel>
 TreeEditDistance<NodeData> reconstructTreeEditDistanceFromKnownDistances(
 	CCTNode<NodeData>& leftRoot,
 	CCTNode<NodeData>& rightRoot,
-	const DPTable<NodeData>& delta,
+	const DPTable<NodeData, Storage>& delta,
 	const CostModel& costModel
 ) {
 	TreeEditDistance<NodeData> result{};
@@ -273,7 +273,7 @@ TreeEditDistance<NodeData> reconstructTreeEditDistanceFromKnownDistances(
 	return result;
 }
 
-template<class NodeData, class CostModel = UnitCostModel>
+template<class NodeData, class CostModel = UnitCostModel, class Storage = DenseTableStorage>
 class APTED {
 public:
 	APTED(CCTree<NodeData>& left, CCTree<NodeData>& right, CostModel costModelValue)
@@ -299,8 +299,8 @@ public:
 		}
 		computeDistanceTable();
 		return reconstructTreeEditDistanceFromKnownDistances(
-			*leftTree.getActualRootNode(),
-			*rightTree.getActualRootNode(),
+			*leftTree.getRootNode(),
+			*rightTree.getRootNode(),
 			distanceTable,
 			costModel
 		);
@@ -320,9 +320,9 @@ private:
 		StrategyComputation<NodeData, CostModel> strategyComputation(leftTree, rightTree, costModel);
 		strategyTable = strategyComputation.getOptimalStrategy();
 
-		computeAllPaths(*leftTree.getActualRootNode(), *rightTree.getActualRootNode());
+		computeAllPaths(*leftTree.getRootNode(), *rightTree.getRootNode());
 		distanceTable.dumpDiagnostics("FINAL distance table");
-		return distanceTable.readOriented(*leftTree.getActualRootNode(), *rightTree.getActualRootNode());
+		return distanceTable.readOriented(*leftTree.getRootNode(), *rightTree.getRootNode());
 	}
 
 	void computeAllPaths(CCTNode<NodeData>& leftRoot, CCTNode<NodeData>& rightRoot) {
@@ -406,12 +406,14 @@ private:
 	CCTree<NodeData>& leftTree;
 	CCTree<NodeData>& rightTree;
 	CostModel costModel;
-	DPTable<NodeData> distanceTable{};
+	DPTable<NodeData, Storage> distanceTable{};
 	std::optional<EncodedAptedStrategyTable> strategyTable{};
 	BoundaryPathIndexerCache<NodeData> indexerCache{};
 };
 
 } // namespace aptedDetail
+
+// --- Free functions: default (dense) ---
 
 template <class NodeData>
 unsigned long GTEDDistance(CCTree<NodeData>& left, CCTree<NodeData>& right) {
@@ -435,6 +437,32 @@ TreeEditDistance<NodeData> GTEDWithEditScript(CCTree<NodeData>& left, CCTree<Nod
 	return apted.computeEditScript();
 }
 
+// --- Free functions: with explicit storage ---
+
+template <class NodeData, aptedDetail::IsTableStorage Storage>
+unsigned long GTEDDistance(CCTree<NodeData>& left, CCTree<NodeData>& right, Storage) {
+	return GTEDDistance(left, right, unitCostModel, Storage{});
+}
+
+template <class NodeData, class CostModel, aptedDetail::IsTableStorage Storage>
+unsigned long GTEDDistance(CCTree<NodeData>& left, CCTree<NodeData>& right, CostModel costModel, Storage) {
+	aptedDetail::APTED<NodeData, CostModel, Storage> apted(left, right, costModel);
+	return apted.computeDistance();
+}
+
+template <class NodeData, aptedDetail::IsTableStorage Storage>
+TreeEditDistance<NodeData> GTEDWithEditScript(CCTree<NodeData>& left, CCTree<NodeData>& right, Storage) {
+	return GTEDWithEditScript(left, right, unitCostModel, Storage{});
+}
+
+template <class NodeData, class CostModel, aptedDetail::IsTableStorage Storage>
+TreeEditDistance<NodeData> GTEDWithEditScript(CCTree<NodeData>& left, CCTree<NodeData>& right, CostModel costModel, Storage) {
+	aptedDetail::APTED<NodeData, CostModel, Storage> apted(left, right, costModel);
+	return apted.computeEditScript();
+}
+
+// --- CCTree method implementations: default (dense) ---
+
 template<class NodeData>
 unsigned long CCTree<NodeData>::aptedDistance(CCTree<NodeData>& other) {
 	return aptedDistance(other, unitCostModel);
@@ -456,5 +484,33 @@ template<class NodeData>
 template<class CostModel>
 TreeEditDistance<NodeData> CCTree<NodeData>::aptedEditScript(CCTree<NodeData>& other, CostModel costModel) {
 	aptedDetail::APTED<NodeData, CostModel> apted(*this, other, costModel);
+	return apted.computeEditScript();
+}
+
+// --- CCTree method implementations: with explicit storage ---
+
+template<class NodeData>
+template<aptedDetail::IsTableStorage Storage>
+unsigned long CCTree<NodeData>::aptedDistance(CCTree<NodeData>& other, Storage) {
+	return aptedDistance(other, unitCostModel, Storage{});
+}
+
+template<class NodeData>
+template<class CostModel, aptedDetail::IsTableStorage Storage>
+unsigned long CCTree<NodeData>::aptedDistance(CCTree<NodeData>& other, CostModel costModel, Storage) {
+	aptedDetail::APTED<NodeData, CostModel, Storage> apted(*this, other, costModel);
+	return apted.computeDistance();
+}
+
+template<class NodeData>
+template<aptedDetail::IsTableStorage Storage>
+TreeEditDistance<NodeData> CCTree<NodeData>::aptedEditScript(CCTree<NodeData>& other, Storage) {
+	return aptedEditScript(other, unitCostModel, Storage{});
+}
+
+template<class NodeData>
+template<class CostModel, aptedDetail::IsTableStorage Storage>
+TreeEditDistance<NodeData> CCTree<NodeData>::aptedEditScript(CCTree<NodeData>& other, CostModel costModel, Storage) {
+	aptedDetail::APTED<NodeData, CostModel, Storage> apted(*this, other, costModel);
 	return apted.computeEditScript();
 }
