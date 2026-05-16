@@ -285,9 +285,10 @@ unsigned long spfL(
 		0
 	);
 
+	const bool recordDecisions = decisionStore != nullptr && !treesSwapped;
 	std::unique_ptr<ForestDecisionMatrix> decisions;
 	int rightBasePostL = 0;
-	if(decisionStore != nullptr) {
+	if(recordDecisions) {
 		int leftPostL = leftIndexer.preLToPostL[leftCurrent];
 		int rightPostL = rightIndexer.preLToPostL[rightCurrent];
 		int leftBasePostL = leftIndexer.postLToLld[leftPostL];
@@ -325,9 +326,6 @@ unsigned long spfL(
 	if(decisions) {
 		CCTNode<NodeData>* leftNode = leftIndexer.preLToNode[leftCurrent];
 		CCTNode<NodeData>* rightNode = rightIndexer.preLToNode[rightCurrent];
-		if(treesSwapped) {
-			std::swap(leftNode, rightNode);
-		}
 		decisionStore->store(leftNode, rightNode, std::move(*decisions));
 	}
 	return forestdist[leftIndexer.sizes[leftCurrent]][rightIndexer.sizes[rightCurrent]];
@@ -367,10 +365,11 @@ unsigned long spfR(
 		0
 	);
 
+	const bool recordDecisions = decisionStore != nullptr && !treesSwapped;
 	std::unique_ptr<ForestDecisionMatrix> decisions;
 	int leftBasePostLValue = 0;
 	int rightBasePostLValue = 0;
-	if(decisionStore != nullptr) {
+	if(recordDecisions) {
 		int leftPostL = leftIndexer.preLToPostL[leftCurrent];
 		int rightPostL = rightIndexer.preLToPostL[rightCurrent];
 		leftBasePostLValue = leftIndexer.postLToLld[leftPostL];
@@ -403,9 +402,6 @@ unsigned long spfR(
 	if(decisions) {
 		CCTNode<NodeData>* leftNode = leftIndexer.preLToNode[leftCurrent];
 		CCTNode<NodeData>* rightNode = rightIndexer.preLToNode[rightCurrent];
-		if(treesSwapped) {
-			std::swap(leftNode, rightNode);
-		}
 		decisionStore->store(leftNode, rightNode, std::move(*decisions));
 	}
 	return forestdist[leftIndexer.sizes[leftCurrent]][rightIndexer.sizes[rightCurrent]];
