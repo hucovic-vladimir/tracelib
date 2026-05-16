@@ -1,6 +1,8 @@
 #ifndef TRACELIB_APTED_DP_TABLE_STORAGE_HPP
 #define TRACELIB_APTED_DP_TABLE_STORAGE_HPP
 
+#include <algorithm>
+#include <cassert>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -13,40 +15,42 @@ namespace aptedDetail {
 struct DenseTableStorage {
 	using value_type = unsigned long;
 
-	std::vector<std::vector<value_type>> data{};
+	std::size_t numRows = 0;
+	std::size_t numCols = 0;
+	std::vector<value_type> data{};
 
 	void reset(std::size_t rows, std::size_t cols, value_type initValue = 0) {
-		data = std::vector<std::vector<value_type>>(rows, std::vector<value_type>(cols, initValue));
+		numRows = rows;
+		numCols = cols;
+		data.assign(rows * cols, initValue);
 	}
 
 	bool empty() const {
-		return data.empty() || data.front().empty();
+		return numRows == 0 || numCols == 0;
 	}
 
 	std::size_t rows() const {
-		return data.size();
+		return numRows;
 	}
 
 	std::size_t cols() const {
-		return data.empty() ? 0 : data.front().size();
+		return numRows == 0 ? 0 : numCols;
 	}
 
 	void fill(value_type value) {
-		for(auto& row : data) {
-			std::fill(row.begin(), row.end(), value);
-		}
+		std::fill(data.begin(), data.end(), value);
 	}
 
 	value_type& at(std::size_t row, std::size_t col) {
-		return data.at(row).at(col);
+		return data[flatIndex(row, col)];
 	}
 
 	const value_type& at(std::size_t row, std::size_t col) const {
-		return data.at(row).at(col);
+		return data[flatIndex(row, col)];
 	}
 
 	void set(std::size_t row, std::size_t col, value_type value) {
-		data.at(row).at(col) = value;
+		data[flatIndex(row, col)] = value;
 	}
 
 	bool contains(std::size_t row, std::size_t col) const {
@@ -55,6 +59,13 @@ struct DenseTableStorage {
 
 	bool hasEntry(std::size_t row, std::size_t col) const {
 		return row < rows() && col < cols();
+	}
+
+private:
+	std::size_t flatIndex(std::size_t row, std::size_t col) const {
+		assert(row < numRows);
+		assert(col < numCols);
+		return row * numCols + col;
 	}
 };
 
