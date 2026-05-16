@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <vector>
 
@@ -103,7 +104,9 @@ void treeEditDistLeft(
 	std::vector<std::vector<unsigned long>>& forestdist,
 	DPTable<NodeData, Storage>& delta,
 	const CostModel& costModel,
-	bool treesSwapped = false
+	bool treesSwapped = false,
+	ForestDecisionMatrix* decisions = nullptr,
+	int colOffset = 0
 ) {
 	int i = leftIndexer.preLToPostL[leftSubtree];
 	int j = rightIndexer.preLToPostL[rightSubtree];
@@ -154,6 +157,9 @@ void treeEditDistLeft(
 				}
 
 			ForestDecision decision = chooseForestDecision(deleteCandidate, insertCandidate, matchCandidate);
+			if(decisions != nullptr) {
+				decisions->set(static_cast<std::size_t>(i1), static_cast<std::size_t>(j1 + colOffset), decision);
+			}
 			switch(decision) {
 				case ForestDecision::DELETE_LEFT_ROOT:
 					forestdist[i1][j1] = deleteCandidate;
@@ -180,7 +186,10 @@ void treeEditDistRight(
 	std::vector<std::vector<unsigned long>>& forestdist,
 	DPTable<NodeData, Storage>& delta,
 	const CostModel& costModel,
-	bool treesSwapped = false
+	bool treesSwapped = false,
+	ForestDecisionMatrix* decisions = nullptr,
+	int leftBasePostL = 0,
+	int rightBasePostL = 0
 ) {
 	int i = leftIndexer.preLToPostR[leftSubtree];
 	int j = rightIndexer.preLToPostR[rightSubtree];
@@ -231,6 +240,13 @@ void treeEditDistRight(
 				}
 
 			ForestDecision decision = chooseForestDecision(deleteCandidate, insertCandidate, matchCandidate);
+			if(decisions != nullptr) {
+				int leftPreLLocal = leftIndexer.postRToPreL[i1 + ioff];
+				int rightPreLLocal = rightIndexer.postRToPreL[j1 + joff];
+				auto globalRow = static_cast<std::size_t>(leftIndexer.preLToPostL[leftPreLLocal] - leftBasePostL) + 1;
+				auto globalCol = static_cast<std::size_t>(rightIndexer.preLToPostL[rightPreLLocal] - rightBasePostL) + 1;
+				decisions->set(globalRow, globalCol, decision);
+			}
 			switch(decision) {
 				case ForestDecision::DELETE_LEFT_ROOT:
 					forestdist[i1][j1] = deleteCandidate;
@@ -254,7 +270,8 @@ unsigned long spfL(
 	BoundaryPathIndexer<NodeData>& rightIndexer,
 	DPTable<NodeData, Storage>& delta,
 	const auto& costModel,
-	bool treesSwapped = false
+	bool treesSwapped = false,
+	ForwardDecisionStore<NodeData>* decisionStore = nullptr
 ) {
 	int leftCurrent = leftIndexer.getCurrentNode();
 	int rightCurrent = rightIndexer.getCurrentNode();
@@ -268,11 +285,29 @@ unsigned long spfL(
 		0
 	);
 
+	std::unique_ptr<ForestDecisionMatrix> decisions;
+	int rightBasePostL = 0;
+	if(decisionStore != nullptr) {
+		int leftPostL = leftIndexer.preLToPostL[leftCurrent];
+		int rightPostL = rightIndexer.preLToPostL[rightCurrent];
+		int leftBasePostL = leftIndexer.postLToLld[leftPostL];
+		rightBasePostL = rightIndexer.postLToLld[rightPostL];
+		auto rows = static_cast<std::size_t>(leftPostL - leftBasePostL) + 2;
+		auto cols = static_cast<std::size_t>(rightPostL - rightBasePostL) + 2;
+		decisions = std::make_unique<ForestDecisionMatrix>(rows, cols);
+	}
+
 	std::vector<std::vector<unsigned long>> forestdist(
 		static_cast<std::size_t>(leftIndexer.sizes[leftCurrent]) + 1,
 		std::vector<unsigned long>(static_cast<std::size_t>(rightIndexer.sizes[rightCurrent]) + 1, 0)
 	);
 	for(int keyRootIndex = firstKeyRoot - 1; keyRootIndex >= 0; --keyRootIndex) {
+		int colOffset = 0;
+		if(decisions) {
+			int rightKeyRootPostL = rightIndexer.preLToPostL[keyRoots[keyRootIndex]];
+			int rightKeyRootLld = rightIndexer.postLToLld[rightKeyRootPostL];
+			colOffset = rightKeyRootLld - rightBasePostL;
+		}
 		treeEditDistLeft(
 			leftIndexer,
 			rightIndexer,
@@ -281,8 +316,19 @@ unsigned long spfL(
 			forestdist,
 			delta,
 			costModel,
-			treesSwapped
+			treesSwapped,
+			decisions.get(),
+			colOffset
 		);
+	}
+
+	if(decisions) {
+		CCTNode<NodeData>* leftNode = leftIndexer.preLToNode[leftCurrent];
+		CCTNode<NodeData>* rightNode = rightIndexer.preLToNode[rightCurrent];
+		if(treesSwapped) {
+			std::swap(leftNode, rightNode);
+		}
+		decisionStore->store(leftNode, rightNode, std::move(*decisions));
 	}
 	return forestdist[leftIndexer.sizes[leftCurrent]][rightIndexer.sizes[rightCurrent]];
 }
@@ -306,7 +352,8 @@ unsigned long spfR(
 	BoundaryPathIndexer<NodeData>& rightIndexer,
 	DPTable<NodeData, Storage>& delta,
 	const auto& costModel,
-	bool treesSwapped = false
+	bool treesSwapped = false,
+	ForwardDecisionStore<NodeData>* decisionStore = nullptr
 ) {
 	int leftCurrent = leftIndexer.getCurrentNode();
 	int rightCurrent = rightIndexer.getCurrentNode();
@@ -319,6 +366,19 @@ unsigned long spfR(
 		revKeyRoots,
 		0
 	);
+
+	std::unique_ptr<ForestDecisionMatrix> decisions;
+	int leftBasePostLValue = 0;
+	int rightBasePostLValue = 0;
+	if(decisionStore != nullptr) {
+		int leftPostL = leftIndexer.preLToPostL[leftCurrent];
+		int rightPostL = rightIndexer.preLToPostL[rightCurrent];
+		leftBasePostLValue = leftIndexer.postLToLld[leftPostL];
+		rightBasePostLValue = rightIndexer.postLToLld[rightPostL];
+		auto rows = static_cast<std::size_t>(leftPostL - leftBasePostLValue) + 2;
+		auto cols = static_cast<std::size_t>(rightPostL - rightBasePostLValue) + 2;
+		decisions = std::make_unique<ForestDecisionMatrix>(rows, cols);
+	}
 
 	std::vector<std::vector<unsigned long>> forestdist(
 		static_cast<std::size_t>(leftIndexer.sizes[leftCurrent]) + 1,
@@ -333,8 +393,20 @@ unsigned long spfR(
 			forestdist,
 			delta,
 			costModel,
-			treesSwapped
+			treesSwapped,
+			decisions.get(),
+			leftBasePostLValue,
+			rightBasePostLValue
 		);
+	}
+
+	if(decisions) {
+		CCTNode<NodeData>* leftNode = leftIndexer.preLToNode[leftCurrent];
+		CCTNode<NodeData>* rightNode = rightIndexer.preLToNode[rightCurrent];
+		if(treesSwapped) {
+			std::swap(leftNode, rightNode);
+		}
+		decisionStore->store(leftNode, rightNode, std::move(*decisions));
 	}
 	return forestdist[leftIndexer.sizes[leftCurrent]][rightIndexer.sizes[rightCurrent]];
 }
@@ -886,21 +958,17 @@ unsigned long runDeltaSinglePath(
 	BoundaryPathIndexerCache<NodeData>& indexerCache,
 	const CostModel& costModel,
 	int explicitPathLeafPreL = -1,
-	bool treesSwapped = false
+	bool treesSwapped = false,
+	ForwardDecisionStore<NodeData>* decisionStore = nullptr
 ) {
 	BoundaryPathIndexer<NodeData>& leftIndexer = indexerCache.forSubtree(F, costModel);
 	BoundaryPathIndexer<NodeData>& rightIndexer = indexerCache.forSubtree(G, costModel);
 
-	// Dispatch to the path-specific single-path function chosen by the optimal
-	// strategy. When treesSwapped is true, SPF kernels must keep the global delta
-	// table in the original orientation by flipping cost/delta access internally,
-	// exactly like Java APTED. This avoids transposing O(|F|*|G|) tables in the
-	// recursive hot path.
 	if(gammaType == PathType::LEFT) {
-		return spfL(leftIndexer, rightIndexer, dp, costModel, treesSwapped);
+		return spfL(leftIndexer, rightIndexer, dp, costModel, treesSwapped, decisionStore);
 	}
 	if(gammaType == PathType::RIGHT) {
-		return spfR(leftIndexer, rightIndexer, dp, costModel, treesSwapped);
+		return spfR(leftIndexer, rightIndexer, dp, costModel, treesSwapped, decisionStore);
 	}
 
 	if(explicitPathLeafPreL < 0) {

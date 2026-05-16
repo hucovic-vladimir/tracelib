@@ -6,9 +6,11 @@
 #include <concepts>
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <string_view>
 #include <type_traits>
 #include <unordered_map>
+#include <vector>
 
 template<class NodeData>
 using EditOperation = Operation<CCTNode<NodeData>>;
@@ -139,6 +141,61 @@ inline ForestDecision chooseForestDecision(
 	}
 	return ForestDecision::MATCH_WHOLE_TREE;
 }
+
+class ForestDecisionMatrix {
+public:
+	ForestDecisionMatrix() = default;
+
+	ForestDecisionMatrix(std::size_t rows, std::size_t cols)
+		: columnCount(cols), decisions(rows * cols, ForestDecision::TERMINAL) {}
+
+	ForestDecision at(std::size_t row, std::size_t col) const {
+		return decisions[row * columnCount + col];
+	}
+
+	void set(std::size_t row, std::size_t col, ForestDecision decision) {
+		decisions[row * columnCount + col] = decision;
+	}
+
+private:
+	std::size_t columnCount = 0;
+	std::vector<ForestDecision> decisions;
+};
+
+template <class NodeData>
+class ForwardDecisionStore {
+public:
+	using NodePtr = CCTNode<NodeData>*;
+
+	void store(NodePtr leftNode, NodePtr rightNode, ForestDecisionMatrix&& matrix) {
+		entries_[Key{leftNode, rightNode}] = std::move(matrix);
+	}
+
+	const ForestDecisionMatrix* lookup(NodePtr leftNode, NodePtr rightNode) const {
+		auto it = entries_.find(Key{leftNode, rightNode});
+		return it != entries_.end() ? &it->second : nullptr;
+	}
+
+	bool empty() const { return entries_.empty(); }
+	void clear() { entries_.clear(); }
+
+private:
+	struct Key {
+		NodePtr leftNode;
+		NodePtr rightNode;
+		bool operator==(const Key& other) const = default;
+	};
+
+	struct KeyHash {
+		std::size_t operator()(const Key& k) const noexcept {
+			auto h1 = std::hash<NodePtr>{}(k.leftNode);
+			auto h2 = std::hash<NodePtr>{}(k.rightNode);
+			return h1 ^ (h2 + 0x9e3779b9 + (h1 << 6) + (h1 >> 2));
+		}
+	};
+
+	std::unordered_map<Key, ForestDecisionMatrix, KeyHash> entries_;
+};
 
 template <class NodeData, class CostModel>
 unsigned long costInsert(const CostModel& costModel, const CCTNode<NodeData>& node) {
