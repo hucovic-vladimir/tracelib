@@ -13,6 +13,22 @@
 
 namespace aptedDetail::singlePath {
 
+struct SpfAScratch {
+	std::vector<unsigned long> q{};
+	std::vector<int> fn{};
+	std::vector<int> ft{};
+
+	void prepare(std::size_t maxTreeSize) {
+		q.assign(maxTreeSize + 1, 0);
+		if(fn.size() < maxTreeSize + 2) {
+			fn.resize(maxTreeSize + 2, -1);
+		}
+		if(ft.size() < maxTreeSize + 2) {
+			ft.resize(maxTreeSize + 2, -1);
+		}
+	}
+};
+
 template <class NodeData, class Storage, class CostModel>
 unsigned long getBoundaryDeltaValue(
 	const BoundaryPathIndexer<NodeData>& leftIndexer,
@@ -475,6 +491,7 @@ unsigned long spfA(
 	PathType pathType,
 	DPTable<NodeData, Storage>& delta,
 	const auto& costModel,
+	SpfAScratch& scratch,
 	bool treesSwapped = false
 ) {
 	auto getDeltaValue = [&](int leftPreL, int rightPreL) -> unsigned long {
@@ -514,18 +531,10 @@ unsigned long spfA(
 		static_cast<std::size_t>(subtreeSize1) + 1,
 		std::vector<unsigned long>(static_cast<std::size_t>(subtreeSize2) + 1, 0)
 	);
-	std::vector<unsigned long> q(
-		static_cast<std::size_t>(std::max(it1.getSize(), it2.getSize())) + 1,
-		0
-	);
-	std::vector<int> fn(
-		static_cast<std::size_t>(std::max(it1.getSize(), it2.getSize())) + 2,
-		-1
-	);
-	std::vector<int> ft(
-		static_cast<std::size_t>(std::max(it1.getSize(), it2.getSize())) + 2,
-		-1
-	);
+	scratch.prepare(static_cast<std::size_t>(std::max(it1.getSize(), it2.getSize())));
+	std::vector<unsigned long>& q = scratch.q;
+	std::vector<int>& fn = scratch.fn;
+	std::vector<int>& ft = scratch.ft;
 
 	unsigned long minCost = 0;
 	unsigned long sp1 = 0;
@@ -946,6 +955,7 @@ unsigned long runDeltaSinglePath(
 	DPTable<NodeData, Storage>& dp,
 	BoundaryPathIndexerCache<NodeData>& indexerCache,
 	const CostModel& costModel,
+	SpfAScratch& spfAScratch,
 	int explicitPathLeafPreL = -1,
 	bool treesSwapped = false
 ) {
@@ -967,7 +977,32 @@ unsigned long runDeltaSinglePath(
 	if(explicitPathLeafPreL < 0) {
 		throw std::invalid_argument("APTED inner paths require an explicit encoded path leaf.");
 	}
-	return spfA(leftIndexer, rightIndexer, explicitPathLeafPreL, gammaType, dp, costModel, treesSwapped);
+	return spfA(leftIndexer, rightIndexer, explicitPathLeafPreL, gammaType, dp, costModel, spfAScratch, treesSwapped);
+}
+
+template <class NodeData, class Storage, class CostModel>
+unsigned long runDeltaSinglePath(
+	CCTNode<NodeData>& F,
+	CCTNode<NodeData>& G,
+	PathType gammaType,
+	DPTable<NodeData, Storage>& dp,
+	BoundaryPathIndexerCache<NodeData>& indexerCache,
+	const CostModel& costModel,
+	int explicitPathLeafPreL = -1,
+	bool treesSwapped = false
+) {
+	SpfAScratch spfAScratch{};
+	return runDeltaSinglePath(
+		F,
+		G,
+		gammaType,
+		dp,
+		indexerCache,
+		costModel,
+		spfAScratch,
+		explicitPathLeafPreL,
+		treesSwapped
+	);
 }
 
 template <class NodeData, class Storage, class CostModel>
@@ -981,6 +1016,7 @@ unsigned long runDeltaSinglePath(
 	bool treesSwapped = false
 ) {
 	BoundaryPathIndexerCache<NodeData> indexerCache{};
+	SpfAScratch spfAScratch{};
 	return runDeltaSinglePath(
 		F,
 		G,
@@ -988,6 +1024,7 @@ unsigned long runDeltaSinglePath(
 		dp,
 		indexerCache,
 		costModel,
+		spfAScratch,
 		explicitPathLeafPreL,
 		treesSwapped
 	);

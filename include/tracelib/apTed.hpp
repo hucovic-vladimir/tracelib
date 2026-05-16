@@ -380,6 +380,7 @@ private:
 				distanceTable,
 				indexerCache,
 				costModel,
+				spfAScratch,
 				descriptor.leafPreL
 			);
 			return distance;
@@ -398,6 +399,7 @@ private:
 			distanceTable,
 			indexerCache,
 			costModel,
+			spfAScratch,
 			descriptor.leafPreL,
 			true
 		);
@@ -411,6 +413,7 @@ private:
 	DPTable<NodeData, Storage> distanceTable{};
 	std::optional<EncodedAptedStrategyTable> strategyTable{};
 	BoundaryPathIndexerCache<NodeData> indexerCache{};
+	singlePath::SpfAScratch spfAScratch{};
 };
 
 } // namespace aptedDetail

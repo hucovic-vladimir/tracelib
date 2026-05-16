@@ -34,9 +34,6 @@ struct AptedStrategyRowPool {
 	}
 
 	void release(std::vector<StrategyCost>& row) {
-		if(!row.empty()) {
-			std::fill(row.begin(), row.end(), static_cast<StrategyCost>(0));
-		}
 		rows.push_back(std::move(row));
 	}
 };
