@@ -142,12 +142,20 @@ inline ForestDecision chooseForestDecision(
 	return ForestDecision::MATCH_WHOLE_TREE;
 }
 
+inline ForestDecision flipDecision(ForestDecision d) {
+	switch(d) {
+		case ForestDecision::DELETE_LEFT_ROOT: return ForestDecision::INSERT_LEFT_ROOT;
+		case ForestDecision::INSERT_LEFT_ROOT: return ForestDecision::DELETE_LEFT_ROOT;
+		default: return d;
+	}
+}
+
 class ForestDecisionMatrix {
 public:
 	ForestDecisionMatrix() = default;
 
 	ForestDecisionMatrix(std::size_t rows, std::size_t cols)
-		: columnCount(cols), decisions(rows * cols, ForestDecision::TERMINAL) {}
+		: rowCount(rows), columnCount(cols), decisions(rows * cols, ForestDecision::TERMINAL) {}
 
 	ForestDecision at(std::size_t row, std::size_t col) const {
 		return decisions[row * columnCount + col];
@@ -157,7 +165,18 @@ public:
 		decisions[row * columnCount + col] = decision;
 	}
 
+	ForestDecisionMatrix transposedWithFlippedDecisions() const {
+		ForestDecisionMatrix result(columnCount, rowCount);
+		for(std::size_t r = 0; r < rowCount; ++r) {
+			for(std::size_t c = 0; c < columnCount; ++c) {
+				result.set(c, r, flipDecision(at(r, c)));
+			}
+		}
+		return result;
+	}
+
 private:
+	std::size_t rowCount = 0;
 	std::size_t columnCount = 0;
 	std::vector<ForestDecision> decisions;
 };
