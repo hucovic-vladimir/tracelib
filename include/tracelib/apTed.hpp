@@ -334,6 +334,17 @@ private:
 
 		const int leftRootPreL = leftIndexer.preLByNode.at(&leftRoot);
 		const int rightRootPreL = rightIndexer.preLByNode.at(&rightRoot);
+		if(leftIndexer.sizes[leftRootPreL] == 1 || rightIndexer.sizes[rightRootPreL] == 1) {
+			return singlePath::spf1(
+				leftIndexer,
+				leftRootPreL,
+				rightIndexer,
+				rightRootPreL,
+				distanceTable,
+				costModel
+			);
+		}
+
 		const EncodedAptedStrategyTable& strategy = *strategyTable;
 		const int encodedPathId = strategy.at(leftRootPreL, rightRootPreL);
 

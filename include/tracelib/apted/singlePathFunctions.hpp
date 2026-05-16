@@ -50,6 +50,67 @@ unsigned long getBoundaryDeltaValue(
 	return delta.readOriented(*leftNode, *rightNode, treesSwapped);
 }
 
+template <class NodeData, class Storage, class CostModel>
+unsigned long spf1(
+	const BoundaryPathIndexer<NodeData>& leftIndexer,
+	int leftPreL,
+	const BoundaryPathIndexer<NodeData>& rightIndexer,
+	int rightPreL,
+	DPTable<NodeData, Storage>& delta,
+	const CostModel& costModel
+) {
+	const int leftSize = leftIndexer.sizes[leftPreL];
+	const int rightSize = rightIndexer.sizes[rightPreL];
+	CCTNode<NodeData>& leftRoot = *leftIndexer.preLToNode[leftPreL];
+	CCTNode<NodeData>& rightRoot = *rightIndexer.preLToNode[rightPreL];
+
+	if(leftSize == 1 && rightSize == 1) {
+		delta.writeOriented(leftRoot, rightRoot, 0UL);
+		return std::min(
+			costMatch(costModel, leftRoot, rightRoot),
+			costDelete(costModel, leftRoot) + costInsert(costModel, rightRoot)
+		);
+	}
+
+	if(leftSize == 1) {
+		const unsigned long subtreeInsertCost = rightIndexer.preLToSumInsCost[rightPreL];
+		delta.writeOriented(
+			leftRoot,
+			rightRoot,
+			subtreeInsertCost - costInsert(costModel, rightRoot)
+		);
+
+		unsigned long minCost = subtreeInsertCost + costDelete(costModel, leftRoot);
+		for(int rightNodePreL = rightPreL; rightNodePreL < rightPreL + rightSize; ++rightNodePreL) {
+			CCTNode<NodeData>& rightNode = *rightIndexer.preLToNode[rightNodePreL];
+			const unsigned long candidateCost =
+				subtreeInsertCost -
+				costInsert(costModel, rightNode) +
+				costMatch(costModel, leftRoot, rightNode);
+			minCost = std::min(minCost, candidateCost);
+		}
+		return minCost;
+	}
+
+	const unsigned long subtreeDeleteCost = leftIndexer.preLToSumDelCost[leftPreL];
+	delta.writeOriented(
+		leftRoot,
+		rightRoot,
+		subtreeDeleteCost - costDelete(costModel, leftRoot)
+	);
+
+	unsigned long minCost = subtreeDeleteCost + costInsert(costModel, rightRoot);
+	for(int leftNodePreL = leftPreL; leftNodePreL < leftPreL + leftSize; ++leftNodePreL) {
+		CCTNode<NodeData>& leftNode = *leftIndexer.preLToNode[leftNodePreL];
+		const unsigned long candidateCost =
+			subtreeDeleteCost -
+			costDelete(costModel, leftNode) +
+			costMatch(costModel, leftNode, rightRoot);
+		minCost = std::min(minCost, candidateCost);
+	}
+	return minCost;
+}
+
 template <class NodeData>
 int computeKeyRoots(
 	const BoundaryPathIndexer<NodeData>& indexer,
