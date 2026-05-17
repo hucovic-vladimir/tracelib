@@ -1,6 +1,7 @@
 #ifndef UTILS_HPP
 #define UTILS_HPP
 
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -113,19 +114,27 @@ public:
         std::stringstream sstream;
         switch (this->type) {
             case Operation<TreeNode>::REMOVE: {
-                sstream << "<Operation Remove: " << this->arg1->functionName << ">";
+                sstream << "<Operation Remove: " << this->arg1->functionName
+                        << " [preOrderId=" << this->arg1->preOrderId << "]>";
                 break;
             }
             case Operation<TreeNode>::INSERT: {
-                sstream << "<Operation Insert: " << this->arg2->functionName << ">";
+                sstream << "<Operation Insert: " << this->arg2->functionName
+                        << " [preOrderId=" << this->arg2->preOrderId << "]>";
                 break;
             }
             case Operation<TreeNode>::UPDATE: {
-                sstream << "<Operation Update: " << this->arg1->functionName << " to " << this->arg2->functionName << ">";
+                sstream << "<Operation Update: " << this->arg1->functionName
+                        << " [preOrderId=" << this->arg1->preOrderId << "] to "
+                        << this->arg2->functionName
+                        << " [preOrderId=" << this->arg2->preOrderId << "]>";
                 break;
             }
             case Operation<TreeNode>::MATCH: {
-                sstream << "<Operation Match: " << this->arg1->functionName << " to " << this->arg2->functionName << ">";
+                sstream << "<Operation Match: " << this->arg1->functionName
+                        << " [preOrderId=" << this->arg1->preOrderId << "] to "
+                        << this->arg2->functionName
+                        << " [preOrderId=" << this->arg2->preOrderId << "]>";
                 break;
             }
         }
@@ -139,6 +148,35 @@ std::ostream& operator<<(std::ostream& os, const Operation<TreeNode>& op) {
     return os;
 }
 
+template<class TreeNode>
+void sortOperationsByPostOrder(std::vector<Operation<TreeNode>>& operations) {
+    const auto primaryNode = [](const Operation<TreeNode>& operation) {
+        return operation.arg1 != nullptr ? operation.arg1 : operation.arg2;
+    };
+    const auto secondaryPostOrderId = [](const Operation<TreeNode>& operation) {
+        return operation.arg1 != nullptr && operation.arg2 != nullptr
+            ? operation.arg2->postOrderId
+            : 0UL;
+    };
+
+    std::stable_sort(
+        operations.begin(),
+        operations.end(),
+        [&](const Operation<TreeNode>& left, const Operation<TreeNode>& right) {
+            const TreeNode* leftPrimary = primaryNode(left);
+            const TreeNode* rightPrimary = primaryNode(right);
+            if(leftPrimary->postOrderId != rightPrimary->postOrderId) {
+                return leftPrimary->postOrderId < rightPrimary->postOrderId;
+            }
+            const unsigned long leftSecondary = secondaryPostOrderId(left);
+            const unsigned long rightSecondary = secondaryPostOrderId(right);
+            if(leftSecondary != rightSecondary) {
+                return leftSecondary < rightSecondary;
+            }
+            return left.type < right.type;
+        }
+    );
+}
+
 
 #endif //UTILS_HPP
-

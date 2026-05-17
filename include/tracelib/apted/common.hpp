@@ -117,6 +117,11 @@ enum class PathType {
 	INNER
 };
 
+enum class StrategyType {
+	APTED,
+	RTED
+};
+
 namespace aptedDetail {
 
 enum class ForestDecision : unsigned char {

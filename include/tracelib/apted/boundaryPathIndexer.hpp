@@ -19,7 +19,7 @@ namespace aptedDetail {
 		}
 
 	template <class NodeData>
-		struct BoundaryPathIndexer {
+		struct TreeIndexer {
 			// Stores the global root of the tree that this node belongs to
 			CCTNode<NodeData>* treeRoot = nullptr;
 			// preL id of the current subtree root
@@ -73,6 +73,10 @@ namespace aptedDetail {
 			std::vector<bool> nodeTypeL{};
 			// nodeTypeR[x] is true when x is the rightmost child of its parent
 			std::vector<bool> nodeTypeR{};
+			// nodeTypeH[x] is true when x is the heavy child of its parent (largest subtree)
+			std::vector<bool> nodeTypeH{};
+			// For each node, the leaf reached by following the heavy path downward
+			std::vector<int> heavyPathLeaf{};
 			// Used to choose postorder-left vs postorder-right strategy traversal.
 			int leafLeftmostChildCount = 0;
 			int leafRightmostChildCount = 0;
@@ -83,10 +87,10 @@ namespace aptedDetail {
 			std::vector<unsigned long> preLToSumDelCost{};
 			std::vector<unsigned long> preLToSumInsCost{};
 
-			BoundaryPathIndexer() = default;
+			TreeIndexer() = default;
 
 			template <class CostModel>
-				explicit BoundaryPathIndexer(CCTNode<NodeData>& subtreeRoot, const CostModel& costModel) {
+				explicit TreeIndexer(CCTNode<NodeData>& subtreeRoot, const CostModel& costModel) {
 					reset(subtreeRoot, costModel);
 				}
 
@@ -115,6 +119,8 @@ namespace aptedDetail {
 					preLToDescSum.clear();
 					nodeTypeL.clear();
 					nodeTypeR.clear();
+					nodeTypeH.clear();
+					heavyPathLeaf.clear();
 					leafLeftmostChildCount = 0;
 					leafRightmostChildCount = 0;
 					preLToSumDelCost.clear();
@@ -189,6 +195,8 @@ namespace aptedDetail {
 				preLToDescSum.push_back(0);
 				nodeTypeL.push_back(false);
 				nodeTypeR.push_back(false);
+				nodeTypeH.push_back(false);
+				heavyPathLeaf.push_back(preL);
 
 				int subtreeSize = 1;
 				unsigned long descSizes = 0;
@@ -225,12 +233,17 @@ namespace aptedDetail {
 				}
 				sizes[preL] = subtreeSize;
 
-				// For leaves, the leftmost leaf descendant is just the leaf itself
 				if(!children[preL].empty()) {
-					// For non-leaves: take the leftmost leaf descendant of the leftmost child
 					preLToLld[preL] = preLToLld[children[preL].front()];
-					// an the rightmost leaf descendat of the rightmost child
 					preLToRld[preL] = preLToRld[children[preL].back()];
+					int heaviestChildPreL = children[preL][0];
+					for(std::size_t ci = 1; ci < children[preL].size(); ++ci) {
+						if(sizes[children[preL][ci]] > sizes[heaviestChildPreL]) {
+							heaviestChildPreL = children[preL][ci];
+						}
+					}
+					nodeTypeH[heaviestChildPreL] = true;
+					heavyPathLeaf[preL] = heavyPathLeaf[heaviestChildPreL];
 				}
 
 				const unsigned long subtreeSizeAsUlong = static_cast<unsigned long>(subtreeSize);
@@ -336,17 +349,17 @@ namespace aptedDetail {
 
 	// Caches one BoundaryPathIndexer per owning tree root
 	template <class NodeData>
-		class BoundaryPathIndexerCache {
+		class TreeIndexerCache {
 			public:
 				template <class CostModel>
 					// Get the correct indexer for a subtree
 					// Provides the precomputed indexer values cheaply to single-path functions
-					BoundaryPathIndexer<NodeData>& forSubtree(
+					TreeIndexer<NodeData>& forSubtree(
 							CCTNode<NodeData>& subtreeRoot,
 							const CostModel& costModel
 							) {
 						CCTNode<NodeData>* treeRoot = getOwningTreeRoot(subtreeRoot);
-						BoundaryPathIndexer<NodeData>& indexer = indexers[treeRoot];
+						TreeIndexer<NodeData>& indexer = indexers[treeRoot];
 						if(indexer.treeRoot != treeRoot) {
 							indexer.reset(*treeRoot, costModel);
 						}
@@ -359,7 +372,7 @@ namespace aptedDetail {
 				}
 
 			private:
-				std::unordered_map<CCTNode<NodeData>*, BoundaryPathIndexer<NodeData>> indexers{};
+				std::unordered_map<CCTNode<NodeData>*, TreeIndexer<NodeData>> indexers{};
 		};
 
 } // namespace aptedDetail

@@ -21,6 +21,8 @@
 #include "utils.hpp"
 #include "apted/dpTableStorage.hpp"
 
+enum class StrategyType;
+
 #define AUXILIARY_ROOT_NAME ".ROOT"
 
 /**
@@ -44,6 +46,7 @@ public:
      */
 		NodeData* data = nullptr;
 
+		unsigned long preOrderId = 0;
 		unsigned long postOrderId = 0;
 		unsigned long subtreeSize = 0;
 		// Transient algorithmic label id used by APTED hot paths. It is assigned per
@@ -357,6 +360,10 @@ public:
     TreeEditDistance<NodeData> aptedEditScript(CCTree<NodeData>& other, Storage);
     template<class CostModel, aptedDetail::IsTableStorage Storage>
     TreeEditDistance<NodeData> aptedEditScript(CCTree<NodeData>& other, CostModel costModel, Storage);
+    template<class CostModel>
+    unsigned long aptedDistance(CCTree<NodeData>& other, CostModel costModel, StrategyType strategy);
+    template<class CostModel>
+    TreeEditDistance<NodeData> aptedEditScript(CCTree<NodeData>& other, CostModel costModel, StrategyType strategy);
 
     /**
      * @brief Form string representation of the tree.
@@ -796,6 +803,11 @@ private:
 // Iterate through the tree in post-order and assign each node it's post-order value as an attribute
 template<class NodeData>
 void CCTree<NodeData>::assignPostOrderIds() {
+	unsigned preOrderId = 0;
+	for(auto it = this->preOrderBegin(); it != this->preOrderEnd(); ++it) {
+		it->preOrderId = preOrderId++;
+	}
+
 	unsigned i = 0;
 	for(auto it = this->postOrderBegin(); it != this->postOrderEnd(); ++it) {
 		it->postOrderId = i++;
@@ -882,6 +894,9 @@ std::pair<int, std::vector<Operation<CCTNode<NodeData>>>> CCTree<NodeData>::tree
      * Its implementation was inspired by the Python Zhang-Shasha Tree Edit Distance implementation
      * from https://github.com/timtadh/zhang-shasha/.
      */
+
+    this->assignPostOrderIds();
+    other.assignPostOrderIds();
 
     // Edit operations cost definitions
     auto removeCost = [](CCTNode<NodeData>* n) { return 1; };
@@ -993,7 +1008,9 @@ std::pair<int, std::vector<Operation<CCTNode<NodeData>>>> CCTree<NodeData>::tree
         }
     }
 
-    return {treeDistance.back().back(), operations.back().back()};
+    auto resultOperations = operations.back().back();
+    sortOperationsByPostOrder(resultOperations);
+    return {treeDistance.back().back(), resultOperations};
 }
 
 template<class NodeData>

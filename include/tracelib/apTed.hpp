@@ -18,8 +18,8 @@ void appendTreeEditScriptFromKnownDistances(
 	CCTNode<NodeData>& leftRoot,
 	CCTNode<NodeData>& rightRoot,
 	const DPTable<NodeData, Storage>& delta,
-	BoundaryPathIndexer<NodeData>& leftIndexer,
-	BoundaryPathIndexer<NodeData>& rightIndexer,
+	TreeIndexer<NodeData>& leftIndexer,
+	TreeIndexer<NodeData>& rightIndexer,
 	const CostModel& costModel,
 	std::vector<EditOperation<NodeData>>& operations
 ) ;
@@ -45,17 +45,17 @@ private:
 };
 
 template <class NodeData>
-CCTNode<NodeData>& getNodeByPostOrder(const BoundaryPathIndexer<NodeData>& indexer, int postOrderId) {
+CCTNode<NodeData>& getNodeByPostOrder(const TreeIndexer<NodeData>& indexer, int postOrderId) {
 	return *indexer.preLToNode.at(indexer.postLToPreL.at(postOrderId));
 }
 
 template <class NodeData>
-unsigned long getSubtreeDeleteCost(const BoundaryPathIndexer<NodeData>& indexer, CCTNode<NodeData>& root) {
+unsigned long getSubtreeDeleteCost(const TreeIndexer<NodeData>& indexer, CCTNode<NodeData>& root) {
 	return indexer.preLToSumDelCost.at(indexer.preLByNode.at(&root));
 }
 
 template <class NodeData>
-unsigned long getSubtreeInsertCost(const BoundaryPathIndexer<NodeData>& indexer, CCTNode<NodeData>& root) {
+unsigned long getSubtreeInsertCost(const TreeIndexer<NodeData>& indexer, CCTNode<NodeData>& root) {
 	return indexer.preLToSumInsCost.at(indexer.preLByNode.at(&root));
 }
 
@@ -75,8 +75,8 @@ ForestDistanceMatrix<NodeData> computeKnownForestDistanceMatrix(
 	CCTNode<NodeData>& leftRoot,
 	CCTNode<NodeData>& rightRoot,
 	const DPTable<NodeData, Storage>& delta,
-	const BoundaryPathIndexer<NodeData>& leftIndexer,
-	const BoundaryPathIndexer<NodeData>& rightIndexer,
+	const TreeIndexer<NodeData>& leftIndexer,
+	const TreeIndexer<NodeData>& rightIndexer,
 	const CostModel& costModel
 ) {
 	const int leftBasePostL = leftIndexer.postLToLld[static_cast<int>(leftRoot.postOrderId)];
@@ -144,8 +144,8 @@ void appendMappedTreeEditScriptFromKnownDistances(
 	CCTNode<NodeData>& leftRoot,
 	CCTNode<NodeData>& rightRoot,
 	const DPTable<NodeData, Storage>& delta,
-	BoundaryPathIndexer<NodeData>& leftIndexer,
-	BoundaryPathIndexer<NodeData>& rightIndexer,
+	TreeIndexer<NodeData>& leftIndexer,
+	TreeIndexer<NodeData>& rightIndexer,
 	const CostModel& costModel,
 	std::vector<EditOperation<NodeData>>& operations
 ) {
@@ -228,8 +228,8 @@ void appendTreeEditScriptFromKnownDistances(
 	CCTNode<NodeData>& leftRoot,
 	CCTNode<NodeData>& rightRoot,
 	const DPTable<NodeData, Storage>& delta,
-	BoundaryPathIndexer<NodeData>& leftIndexer,
-	BoundaryPathIndexer<NodeData>& rightIndexer,
+	TreeIndexer<NodeData>& leftIndexer,
+	TreeIndexer<NodeData>& rightIndexer,
 	const CostModel& costModel,
 	std::vector<EditOperation<NodeData>>& operations
 ) {
@@ -253,9 +253,9 @@ TreeEditDistance<NodeData> reconstructTreeEditDistanceFromKnownDistances(
 ) {
 	TreeEditDistance<NodeData> result{};
 	result.distance = delta.readOriented(leftRoot, rightRoot);
-	BoundaryPathIndexerCache<NodeData> indexerCache{};
-	BoundaryPathIndexer<NodeData>& leftIndexer = indexerCache.forSubtree(leftRoot, costModel);
-	BoundaryPathIndexer<NodeData>& rightIndexer = indexerCache.forSubtree(rightRoot, costModel);
+	TreeIndexerCache<NodeData> indexerCache{};
+	TreeIndexer<NodeData>& leftIndexer = indexerCache.forSubtree(leftRoot, costModel);
+	TreeIndexer<NodeData>& rightIndexer = indexerCache.forSubtree(rightRoot, costModel);
 	result.editOperations.reserve(
 		static_cast<std::size_t>(leftIndexer.sizes[leftIndexer.preLByNode.at(&leftRoot)]) +
 		static_cast<std::size_t>(rightIndexer.sizes[rightIndexer.preLByNode.at(&rightRoot)])
@@ -269,16 +269,18 @@ TreeEditDistance<NodeData> reconstructTreeEditDistanceFromKnownDistances(
 		costModel,
 		result.editOperations
 	);
+	sortOperationsByPostOrder(result.editOperations);
 	return result;
 }
 
 template<class NodeData, class CostModel = UnitCostModel, class Storage = DenseTableStorage>
 class APTED {
 public:
-	APTED(CCTree<NodeData>& left, CCTree<NodeData>& right, CostModel costModelValue)
+	APTED(CCTree<NodeData>& left, CCTree<NodeData>& right, CostModel costModelValue, StrategyType strategy = StrategyType::APTED)
 		: leftTree(left),
 		  rightTree(right),
-		  costModel(costModelValue) {}
+		  costModel(costModelValue),
+		  strategyType_(strategy) {}
 
 	APTED(const APTED&) = delete;
 	APTED& operator=(const APTED&) = delete;
@@ -316,7 +318,7 @@ private:
 			0
 		);
 		indexerCache.clear();
-		StrategyComputation<NodeData, CostModel> strategyComputation(leftTree, rightTree, costModel);
+		StrategyComputation<NodeData, CostModel> strategyComputation(leftTree, rightTree, costModel, strategyType_);
 		strategyTable = strategyComputation.getOptimalStrategy();
 
 		computeAllPaths(*leftTree.getRootNode(), *rightTree.getRootNode());
@@ -329,8 +331,8 @@ private:
 	}
 
 	unsigned long computeDistanceAllPaths(CCTNode<NodeData>& leftRoot, CCTNode<NodeData>& rightRoot) {
-		BoundaryPathIndexer<NodeData>& leftIndexer = indexerCache.forSubtree(leftRoot, costModel);
-		BoundaryPathIndexer<NodeData>& rightIndexer = indexerCache.forSubtree(rightRoot, costModel);
+		TreeIndexer<NodeData>& leftIndexer = indexerCache.forSubtree(leftRoot, costModel);
+		TreeIndexer<NodeData>& rightIndexer = indexerCache.forSubtree(rightRoot, costModel);
 
 		const int leftRootPreL = leftIndexer.preLByNode.at(&leftRoot);
 		const int rightRootPreL = rightIndexer.preLByNode.at(&rightRoot);
@@ -380,7 +382,7 @@ private:
 				distanceTable,
 				indexerCache,
 				costModel,
-				spfAScratch,
+				spfScratch,
 				descriptor.leafPreL
 			);
 			return distance;
@@ -399,7 +401,7 @@ private:
 			distanceTable,
 			indexerCache,
 			costModel,
-			spfAScratch,
+			spfScratch,
 			descriptor.leafPreL,
 			true
 		);
@@ -410,10 +412,11 @@ private:
 	CCTree<NodeData>& leftTree;
 	CCTree<NodeData>& rightTree;
 	CostModel costModel;
+	StrategyType strategyType_;
 	DPTable<NodeData, Storage> distanceTable{};
 	std::optional<EncodedAptedStrategyTable> strategyTable{};
-	BoundaryPathIndexerCache<NodeData> indexerCache{};
-	singlePath::SpfAScratch spfAScratch{};
+	TreeIndexerCache<NodeData> indexerCache{};
+	singlePath::SinglePathScratch spfScratch{};
 };
 
 } // namespace aptedDetail
@@ -439,6 +442,20 @@ TreeEditDistance<NodeData> GTEDWithEditScript(CCTree<NodeData>& left, CCTree<Nod
 template <class NodeData, class CostModel>
 TreeEditDistance<NodeData> GTEDWithEditScript(CCTree<NodeData>& left, CCTree<NodeData>& right, CostModel costModel) {
 	aptedDetail::APTED<NodeData, CostModel> apted(left, right, costModel);
+	return apted.computeEditScript();
+}
+
+// --- Free functions: with strategy selection ---
+
+template <class NodeData, class CostModel>
+unsigned long GTEDDistance(CCTree<NodeData>& left, CCTree<NodeData>& right, CostModel costModel, StrategyType strategy) {
+	aptedDetail::APTED<NodeData, CostModel> apted(left, right, costModel, strategy);
+	return apted.computeDistance();
+}
+
+template <class NodeData, class CostModel>
+TreeEditDistance<NodeData> GTEDWithEditScript(CCTree<NodeData>& left, CCTree<NodeData>& right, CostModel costModel, StrategyType strategy) {
+	aptedDetail::APTED<NodeData, CostModel> apted(left, right, costModel, strategy);
 	return apted.computeEditScript();
 }
 
@@ -517,5 +534,21 @@ template<class NodeData>
 template<class CostModel, aptedDetail::IsTableStorage Storage>
 TreeEditDistance<NodeData> CCTree<NodeData>::aptedEditScript(CCTree<NodeData>& other, CostModel costModel, Storage) {
 	aptedDetail::APTED<NodeData, CostModel, Storage> apted(*this, other, costModel);
+	return apted.computeEditScript();
+}
+
+// --- CCTree method implementations: with strategy selection ---
+
+template<class NodeData>
+template<class CostModel>
+unsigned long CCTree<NodeData>::aptedDistance(CCTree<NodeData>& other, CostModel costModel, StrategyType strategy) {
+	aptedDetail::APTED<NodeData, CostModel> apted(*this, other, costModel, strategy);
+	return apted.computeDistance();
+}
+
+template<class NodeData>
+template<class CostModel>
+TreeEditDistance<NodeData> CCTree<NodeData>::aptedEditScript(CCTree<NodeData>& other, CostModel costModel, StrategyType strategy) {
+	aptedDetail::APTED<NodeData, CostModel> apted(*this, other, costModel, strategy);
 	return apted.computeEditScript();
 }

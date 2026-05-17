@@ -9,34 +9,11 @@
 
 #include <tracelib/apted/common.hpp>
 #include <tracelib/apted/strategyTable.hpp>
+#include <tracelib/apted/strategyRowPool.hpp>
 #include <tracelib/apted/boundaryPathIndexer.hpp>
+#include <tracelib/apted/alternativeStrategies.hpp>
 
 namespace aptedDetail {
-
-template <class StrategyCost>
-struct AptedStrategyRowPool {
-	std::vector<std::vector<StrategyCost>> rows{};
-
-	std::vector<StrategyCost> acquire(std::size_t width) {
-		if(rows.empty()) {
-			return std::vector<StrategyCost>(width, static_cast<StrategyCost>(0));
-		}
-
-		std::vector<StrategyCost> row = std::move(rows.back());
-		rows.pop_back();
-		if(row.size() != width) {
-			row.assign(width, static_cast<StrategyCost>(0));
-		}
-		else {
-			std::fill(row.begin(), row.end(), static_cast<StrategyCost>(0));
-		}
-		return row;
-	}
-
-	void release(std::vector<StrategyCost>& row) {
-		rows.push_back(std::move(row));
-	}
-};
 
 // Full APTED all-path strategy computation (Information Systems 2016, Algorithm 1).
 // - strategy table stores encoded path ids (not LRH-only choices)
@@ -44,8 +21,8 @@ struct AptedStrategyRowPool {
 //   to reduce peak memory during strategy computation
 template <class NodeData>
 EncodedAptedStrategyTable computeOptStrategyPostL(
-	const BoundaryPathIndexer<NodeData>& leftIndexer,
-	const BoundaryPathIndexer<NodeData>& rightIndexer
+	const TreeIndexer<NodeData>& leftIndexer,
+	const TreeIndexer<NodeData>& rightIndexer
 ) {
 	using StrategyCost = long long;
 	const StrategyCost INF = std::numeric_limits<StrategyCost>::max() / 4;
@@ -241,8 +218,8 @@ EncodedAptedStrategyTable computeOptStrategyPostL(
 
 template <class NodeData>
 EncodedAptedStrategyTable computeOptStrategyPostR(
-	const BoundaryPathIndexer<NodeData>& leftIndexer,
-	const BoundaryPathIndexer<NodeData>& rightIndexer
+	const TreeIndexer<NodeData>& leftIndexer,
+	const TreeIndexer<NodeData>& rightIndexer
 ) {
 	using StrategyCost = long long;
 	const StrategyCost INF = std::numeric_limits<StrategyCost>::max() / 4;
@@ -425,8 +402,8 @@ EncodedAptedStrategyTable computeOptStrategyPostR(
 
 template <class NodeData>
 EncodedAptedStrategyTable computeOptStrategyAllPaths(
-	const BoundaryPathIndexer<NodeData>& leftIndexer,
-	const BoundaryPathIndexer<NodeData>& rightIndexer
+	const TreeIndexer<NodeData>& leftIndexer,
+	const TreeIndexer<NodeData>& rightIndexer
 ) {
 	// Heuristic from APTED (Section 5.3): use postL strategy when the tree has
 	// fewer leftmost-child leaves than rightmost-child leaves, otherwise postR.
@@ -444,10 +421,12 @@ public:
 	StrategyComputation(
 		CCTree<NodeData>& left,
 		CCTree<NodeData>& right,
-		const CostModel& costModel
+		const CostModel& costModel,
+		StrategyType strategy = StrategyType::APTED
 	) :
 		leftRootIndexer(*left.getActualRootNode(), costModel),
-		rightRootIndexer(*right.getActualRootNode(), costModel) {
+		rightRootIndexer(*right.getActualRootNode(), costModel),
+		strategyType(strategy) {
 	}
 
 	StrategyComputation(const StrategyComputation&) = delete;
@@ -456,12 +435,19 @@ public:
 	StrategyComputation& operator=(StrategyComputation&&) = delete;
 
 	EncodedAptedStrategyTable getOptimalStrategy() {
-		return computeOptStrategyAllPaths(leftRootIndexer, rightRootIndexer);
+		switch(strategyType) {
+			case StrategyType::RTED:
+				return computeRtedStrategy(leftRootIndexer, rightRootIndexer);
+			case StrategyType::APTED:
+			default:
+				return computeOptStrategyAllPaths(leftRootIndexer, rightRootIndexer);
+		}
 	}
 
 private:
-	BoundaryPathIndexer<NodeData> leftRootIndexer;
-	BoundaryPathIndexer<NodeData> rightRootIndexer;
+	TreeIndexer<NodeData> leftRootIndexer;
+	TreeIndexer<NodeData> rightRootIndexer;
+	StrategyType strategyType;
 };
 
 template <class NodeData, class CostModel>
