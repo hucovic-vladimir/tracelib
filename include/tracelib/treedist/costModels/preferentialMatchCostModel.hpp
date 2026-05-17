@@ -1,10 +1,10 @@
 #pragma once
 
-#include <tracelib/apted/common.hpp>
+#include <tracelib/treedist/common.hpp>
 
 template <class NodeData>
 inline auto makePreferentialMatchCostModel(unsigned long baseCost = 1UL) {
-	return AptedCostModel{
+	return CostModel{
 		[baseCost](const CCTNode<NodeData>& node) -> unsigned long {
 			return node.subtreeSize * baseCost;
 		},

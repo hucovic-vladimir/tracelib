@@ -1,6 +1,6 @@
-#include "tracelib/apted/modelWrappers/onnxTextEmbedder.hpp"
+#include "tracelib/treedist/modelWrappers/onnxTextEmbedder.hpp"
 
-#include "tracelib/apted/modelWrappers/detail/onnxTextRuntime.hpp"
+#include "tracelib/treedist/modelWrappers/detail/onnxTextRuntime.hpp"
 
 #include <algorithm>
 #include <cctype>

@@ -19,7 +19,7 @@
 #include <boost/serialization/export.hpp>
 
 #include "utils.hpp"
-#include "apted/tedEnums.hpp"
+#include "treedist/tedEnums.hpp"
 
 #define AUXILIARY_ROOT_NAME ".ROOT"
 
@@ -47,7 +47,7 @@ public:
 		unsigned long preOrderId = 0;
 		unsigned long postOrderId = 0;
 		unsigned long subtreeSize = 0;
-		// Transient algorithmic label id used by APTED hot paths. It is assigned per
+		// Transient algorithmic label id used by TED hot paths. It is assigned per
 		// tree-pair run so unit-cost rename checks can compare integers instead of
 		// repeatedly comparing function-name strings in the innermost DP loops.
 		unsigned int functionNameId = 0;
@@ -343,25 +343,17 @@ public:
      * @param threshold the threshold value of occurrence frequency for functions in their contexts
      */
     void prune(long long int threshold);
-    std::pair<int, std::vector<Operation<CCTNode<NodeData>>>> treeEditDistance(CCTree<NodeData>& other);
-    unsigned long aptedDistance(CCTree<NodeData>& other);
+    std::pair<int, std::vector<Operation<CCTNode<NodeData>>>> zhangShashaDistance(CCTree<NodeData>& other);
+    unsigned long treeEditDistance(CCTree<NodeData>& other);
     template<class CostModel>
-    unsigned long aptedDistance(CCTree<NodeData>& other, CostModel costModel);
-    template<aptedDetail::IsTableStorage Storage>
-    unsigned long aptedDistance(CCTree<NodeData>& other, Storage);
-    template<class CostModel, aptedDetail::IsTableStorage Storage>
-    unsigned long aptedDistance(CCTree<NodeData>& other, CostModel costModel, Storage);
-    TreeEditDistance<NodeData> aptedEditScript(CCTree<NodeData>& other);
+    unsigned long treeEditDistance(CCTree<NodeData>& other, CostModel costModel);
+    TreeEditDistance<NodeData> treeEditScript(CCTree<NodeData>& other);
     template<class CostModel>
-    TreeEditDistance<NodeData> aptedEditScript(CCTree<NodeData>& other, CostModel costModel);
-    template<aptedDetail::IsTableStorage Storage>
-    TreeEditDistance<NodeData> aptedEditScript(CCTree<NodeData>& other, Storage);
-    template<class CostModel, aptedDetail::IsTableStorage Storage>
-    TreeEditDistance<NodeData> aptedEditScript(CCTree<NodeData>& other, CostModel costModel, Storage);
+    TreeEditDistance<NodeData> treeEditScript(CCTree<NodeData>& other, CostModel costModel);
     template<class CostModel>
-    unsigned long aptedDistance(CCTree<NodeData>& other, CostModel costModel, StrategyType strategy);
+    unsigned long treeEditDistance(CCTree<NodeData>& other, CostModel costModel, StrategyType strategy);
     template<class CostModel>
-    TreeEditDistance<NodeData> aptedEditScript(CCTree<NodeData>& other, CostModel costModel, StrategyType strategy);
+    TreeEditDistance<NodeData> treeEditScript(CCTree<NodeData>& other, CostModel costModel, StrategyType strategy);
 
     /**
      * @brief Form string representation of the tree.
@@ -885,7 +877,7 @@ void CCTree<NodeData>::prune(const long long int threshold) {
 }
 
 template<class NodeData>
-std::pair<int, std::vector<Operation<CCTNode<NodeData>>>> CCTree<NodeData>::treeEditDistance(CCTree<NodeData> &other) {
+std::pair<int, std::vector<Operation<CCTNode<NodeData>>>> CCTree<NodeData>::zhangShashaDistance(CCTree<NodeData> &other) {
     /**
      * This method implements the Zhang-sasha tree edit distnace algorithm
      * from following article https://dl.acm.org/doi/abs/10.1145/1133255.1134012.

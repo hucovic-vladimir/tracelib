@@ -1,6 +1,6 @@
-#include "tracelib/apted/costModels/semanticUpdateCost.hpp"
+#include "tracelib/treedist/costModels/semanticUpdateCost.hpp"
 
-#include <tracelib/apted/modelWrappers/onnxTextEmbedder.hpp>
+#include <tracelib/treedist/modelWrappers/onnxTextEmbedder.hpp>
 
 #include <algorithm>
 #include <cmath>

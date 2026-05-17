@@ -1,17 +1,17 @@
-#ifndef TRACELIB_APTED_STRATEGY_COMPUTATION_HPP
-#define TRACELIB_APTED_STRATEGY_COMPUTATION_HPP
+#ifndef TRACELIB_TREEDIST_STRATEGY_COMPUTATION_HPP
+#define TRACELIB_TREEDIST_STRATEGY_COMPUTATION_HPP
 
 #include <algorithm>
 #include <cstddef>
 #include <limits>
 #include <vector>
 
-#include <tracelib/apted/tedEnums.hpp>
-#include <tracelib/apted/treeIndexData.hpp>
-#include <tracelib/apted/strategyTable.hpp>
-#include <tracelib/apted/strategyRowPool.hpp>
+#include <tracelib/treedist/tedEnums.hpp>
+#include <tracelib/treedist/treeIndexData.hpp>
+#include <tracelib/treedist/strategyTable.hpp>
+#include <tracelib/treedist/strategyRowPool.hpp>
 
-namespace aptedDetail {
+namespace tedDetail {
 
 inline PathType classifyHeavyPathType(const TreeIndexData& indexer, int rootPreL) {
 	int sizeV = indexer.sizes[rootPreL];
@@ -26,7 +26,7 @@ inline PathType classifyHeavyPathType(const TreeIndexData& indexer, int rootPreL
 	return PathType::INNER;
 }
 
-inline EncodedAptedStrategyTable computeOptStrategyPostL(
+inline EncodedStrategyTable computeOptStrategyPostL(
 	const TreeIndexData& leftIndexer,
 	const TreeIndexData& rightIndexer
 ) {
@@ -35,7 +35,7 @@ inline EncodedAptedStrategyTable computeOptStrategyPostL(
 
 	const int size1 = leftIndexer.getSize();
 	const int size2 = rightIndexer.getSize();
-	EncodedAptedStrategyTable strategy(size1, size2);
+	EncodedStrategyTable strategy(size1, size2);
 
 	std::vector<std::vector<StrategyCost>> cost1L(static_cast<std::size_t>(size1));
 	std::vector<std::vector<StrategyCost>> cost1R(static_cast<std::size_t>(size1));
@@ -47,9 +47,9 @@ inline EncodedAptedStrategyTable computeOptStrategyPostL(
 	std::vector<int> cost2Path(static_cast<std::size_t>(size2), 0);
 	const std::vector<StrategyCost> leafRow(static_cast<std::size_t>(size2), 0);
 
-	AptedStrategyRowPool<StrategyCost> rowsToReuseL{};
-	AptedStrategyRowPool<StrategyCost> rowsToReuseR{};
-	AptedStrategyRowPool<StrategyCost> rowsToReuseI{};
+	StrategyRowPool<StrategyCost> rowsToReuseL{};
+	StrategyRowPool<StrategyCost> rowsToReuseR{};
+	StrategyRowPool<StrategyCost> rowsToReuseI{};
 
 	const int pathIdOffset = size1;
 
@@ -121,7 +121,7 @@ inline EncodedAptedStrategyTable computeOptStrategyPostL(
 			}
 
 			StrategyCost minCost = INF;
-			int strategyPath = encodeAptedPathId(vPreL, PathType::INNER, Side::IN_F, pathIdOffset);
+			int strategyPath = encodePathId(vPreL, PathType::INNER, Side::IN_F, pathIdOffset);
 
 			if(sizeV <= 1 || sizeW <= 1) {
 				minCost = static_cast<StrategyCost>(std::max(sizeV, sizeW));
@@ -130,39 +130,39 @@ inline EncodedAptedStrategyTable computeOptStrategyPostL(
 				StrategyCost tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preLToKrSum[wPreL]) + (*costLRowV)[wPostL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
-					strategyPath = encodeAptedPathId(leftPathVLeafPreL, PathType::LEFT, Side::IN_F, pathIdOffset);
+					strategyPath = encodePathId(leftPathVLeafPreL, PathType::LEFT, Side::IN_F, pathIdOffset);
 				}
 
 				tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preLToRevKrSum[wPreL]) + (*costRRowV)[wPostL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
-					strategyPath = encodeAptedPathId(rightPathVLeafPreL, PathType::RIGHT, Side::IN_F, pathIdOffset);
+					strategyPath = encodePathId(rightPathVLeafPreL, PathType::RIGHT, Side::IN_F, pathIdOffset);
 				}
 
 				tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preLToDescSum[wPreL]) + (*costIRowV)[wPostL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
-					strategyPath = encodeAptedPathId(strategyRowV[wPreL], PathType::INNER, Side::IN_F, pathIdOffset);
+					strategyPath = encodePathId(strategyRowV[wPreL], PathType::INNER, Side::IN_F, pathIdOffset);
 				}
 
 				const int leftPathWLeafPreL = rightIndexer.preRToPreL[rightIndexer.preLToPreR[wPreL] + sizeW - 1];
 				tmpCost = static_cast<StrategyCost>(sizeW) * krSumV + cost2L[wPostL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
-					strategyPath = encodeAptedPathId(leftPathWLeafPreL, PathType::LEFT, Side::IN_G, pathIdOffset);
+					strategyPath = encodePathId(leftPathWLeafPreL, PathType::LEFT, Side::IN_G, pathIdOffset);
 				}
 
 				const int rightPathWLeafPreL = wPreL + sizeW - 1;
 				tmpCost = static_cast<StrategyCost>(sizeW) * revKrSumV + cost2R[wPostL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
-					strategyPath = encodeAptedPathId(rightPathWLeafPreL, PathType::RIGHT, Side::IN_G, pathIdOffset);
+					strategyPath = encodePathId(rightPathWLeafPreL, PathType::RIGHT, Side::IN_G, pathIdOffset);
 				}
 
 				tmpCost = static_cast<StrategyCost>(sizeW) * descSumV + cost2I[wPostL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
-					strategyPath = encodeAptedPathId(cost2Path[wPostL], PathType::INNER, Side::IN_G, pathIdOffset);
+					strategyPath = encodePathId(cost2Path[wPostL], PathType::INNER, Side::IN_G, pathIdOffset);
 				}
 			}
 
@@ -217,7 +217,7 @@ inline EncodedAptedStrategyTable computeOptStrategyPostL(
 	return strategy;
 }
 
-inline EncodedAptedStrategyTable computeOptStrategyPostR(
+inline EncodedStrategyTable computeOptStrategyPostR(
 	const TreeIndexData& leftIndexer,
 	const TreeIndexData& rightIndexer
 ) {
@@ -226,7 +226,7 @@ inline EncodedAptedStrategyTable computeOptStrategyPostR(
 
 	const int size1 = leftIndexer.getSize();
 	const int size2 = rightIndexer.getSize();
-	EncodedAptedStrategyTable strategy(size1, size2);
+	EncodedStrategyTable strategy(size1, size2);
 
 	std::vector<std::vector<StrategyCost>> cost1L(static_cast<std::size_t>(size1));
 	std::vector<std::vector<StrategyCost>> cost1R(static_cast<std::size_t>(size1));
@@ -238,9 +238,9 @@ inline EncodedAptedStrategyTable computeOptStrategyPostR(
 	std::vector<int> cost2Path(static_cast<std::size_t>(size2), 0);
 	const std::vector<StrategyCost> leafRow(static_cast<std::size_t>(size2), 0);
 
-	AptedStrategyRowPool<StrategyCost> rowsToReuseL{};
-	AptedStrategyRowPool<StrategyCost> rowsToReuseR{};
-	AptedStrategyRowPool<StrategyCost> rowsToReuseI{};
+	StrategyRowPool<StrategyCost> rowsToReuseL{};
+	StrategyRowPool<StrategyCost> rowsToReuseR{};
+	StrategyRowPool<StrategyCost> rowsToReuseI{};
 
 	const int pathIdOffset = size1;
 
@@ -303,7 +303,7 @@ inline EncodedAptedStrategyTable computeOptStrategyPostR(
 			}
 
 			StrategyCost minCost = INF;
-			int strategyPath = encodeAptedPathId(vPreL, PathType::INNER, Side::IN_F, pathIdOffset);
+			int strategyPath = encodePathId(vPreL, PathType::INNER, Side::IN_F, pathIdOffset);
 
 			if(sizeV <= 1 || sizeW <= 1) {
 				minCost = static_cast<StrategyCost>(std::max(sizeV, sizeW));
@@ -312,39 +312,39 @@ inline EncodedAptedStrategyTable computeOptStrategyPostR(
 				StrategyCost tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preLToKrSum[wPreL]) + (*costLRowV)[wPreL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
-					strategyPath = encodeAptedPathId(leftPathVLeafPreL, PathType::LEFT, Side::IN_F, pathIdOffset);
+					strategyPath = encodePathId(leftPathVLeafPreL, PathType::LEFT, Side::IN_F, pathIdOffset);
 				}
 
 				tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preLToRevKrSum[wPreL]) + (*costRRowV)[wPreL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
-					strategyPath = encodeAptedPathId(rightPathVLeafPreL, PathType::RIGHT, Side::IN_F, pathIdOffset);
+					strategyPath = encodePathId(rightPathVLeafPreL, PathType::RIGHT, Side::IN_F, pathIdOffset);
 				}
 
 				tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preLToDescSum[wPreL]) + (*costIRowV)[wPreL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
-					strategyPath = encodeAptedPathId(strategyRowV[wPreL], PathType::INNER, Side::IN_F, pathIdOffset);
+					strategyPath = encodePathId(strategyRowV[wPreL], PathType::INNER, Side::IN_F, pathIdOffset);
 				}
 
 				const int leftPathWLeafPreL = rightIndexer.preRToPreL[rightIndexer.preLToPreR[wPreL] + sizeW - 1];
 				tmpCost = static_cast<StrategyCost>(sizeW) * krSumV + cost2L[wPreL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
-					strategyPath = encodeAptedPathId(leftPathWLeafPreL, PathType::LEFT, Side::IN_G, pathIdOffset);
+					strategyPath = encodePathId(leftPathWLeafPreL, PathType::LEFT, Side::IN_G, pathIdOffset);
 				}
 
 				const int rightPathWLeafPreL = wPreL + sizeW - 1;
 				tmpCost = static_cast<StrategyCost>(sizeW) * revKrSumV + cost2R[wPreL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
-					strategyPath = encodeAptedPathId(rightPathWLeafPreL, PathType::RIGHT, Side::IN_G, pathIdOffset);
+					strategyPath = encodePathId(rightPathWLeafPreL, PathType::RIGHT, Side::IN_G, pathIdOffset);
 				}
 
 				tmpCost = static_cast<StrategyCost>(sizeW) * descSumV + cost2I[wPreL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
-					strategyPath = encodeAptedPathId(cost2Path[wPreL], PathType::INNER, Side::IN_G, pathIdOffset);
+					strategyPath = encodePathId(cost2Path[wPreL], PathType::INNER, Side::IN_G, pathIdOffset);
 				}
 			}
 
@@ -400,7 +400,7 @@ inline EncodedAptedStrategyTable computeOptStrategyPostR(
 	return strategy;
 }
 
-inline EncodedAptedStrategyTable computeOptStrategyAllPaths(
+inline EncodedStrategyTable computeOptStrategyAllPaths(
 	const TreeIndexData& leftIndexer,
 	const TreeIndexData& rightIndexer
 ) {
@@ -410,7 +410,7 @@ inline EncodedAptedStrategyTable computeOptStrategyAllPaths(
 	return computeOptStrategyPostR(leftIndexer, rightIndexer);
 }
 
-inline EncodedAptedStrategyTable computeRtedStrategy(
+inline EncodedStrategyTable computeRtedStrategy(
 	const TreeIndexData& leftIndexer,
 	const TreeIndexData& rightIndexer
 ) {
@@ -419,7 +419,7 @@ inline EncodedAptedStrategyTable computeRtedStrategy(
 
 	const int size1 = leftIndexer.getSize();
 	const int size2 = rightIndexer.getSize();
-	EncodedAptedStrategyTable strategy(size1, size2);
+	EncodedStrategyTable strategy(size1, size2);
 
 	std::vector<std::vector<StrategyCost>> cost1L(static_cast<std::size_t>(size1));
 	std::vector<std::vector<StrategyCost>> cost1R(static_cast<std::size_t>(size1));
@@ -430,9 +430,9 @@ inline EncodedAptedStrategyTable computeRtedStrategy(
 	std::vector<StrategyCost> cost2H(static_cast<std::size_t>(size2), 0);
 	const std::vector<StrategyCost> leafRow(static_cast<std::size_t>(size2), 0);
 
-	AptedStrategyRowPool<StrategyCost> rowsToReuseL{};
-	AptedStrategyRowPool<StrategyCost> rowsToReuseR{};
-	AptedStrategyRowPool<StrategyCost> rowsToReuseH{};
+	StrategyRowPool<StrategyCost> rowsToReuseL{};
+	StrategyRowPool<StrategyCost> rowsToReuseR{};
+	StrategyRowPool<StrategyCost> rowsToReuseH{};
 
 	const int pathIdOffset = size1;
 
@@ -495,19 +495,19 @@ inline EncodedAptedStrategyTable computeRtedStrategy(
 
 			if(sizeV <= 1 || sizeW <= 1) {
 				minCost = static_cast<StrategyCost>(std::max(sizeV, sizeW));
-				strategyPath = encodeAptedPathId(leftPathVLeafPreL, PathType::LEFT, Side::IN_F, pathIdOffset);
+				strategyPath = encodePathId(leftPathVLeafPreL, PathType::LEFT, Side::IN_F, pathIdOffset);
 			}
 			else {
 				StrategyCost tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preLToKrSum[wPreL]) + (*costLRowV)[wPostL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
-					strategyPath = encodeAptedPathId(leftPathVLeafPreL, PathType::LEFT, Side::IN_F, pathIdOffset);
+					strategyPath = encodePathId(leftPathVLeafPreL, PathType::LEFT, Side::IN_F, pathIdOffset);
 				}
 
 				tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preLToRevKrSum[wPreL]) + (*costRRowV)[wPostL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
-					strategyPath = encodeAptedPathId(rightPathVLeafPreL, PathType::RIGHT, Side::IN_F, pathIdOffset);
+					strategyPath = encodePathId(rightPathVLeafPreL, PathType::RIGHT, Side::IN_F, pathIdOffset);
 				}
 
 				tmpCost = static_cast<StrategyCost>(sizeV) * static_cast<StrategyCost>(rightIndexer.preLToDescSum[wPreL]) + (*costHRowV)[wPostL];
@@ -515,21 +515,21 @@ inline EncodedAptedStrategyTable computeRtedStrategy(
 					minCost = tmpCost;
 					int heavyLeaf = leftIndexer.heavyPathLeaf[vPreL];
 					PathType heavyType = classifyHeavyPathType(leftIndexer, vPreL);
-					strategyPath = encodeAptedPathId(heavyLeaf, heavyType, Side::IN_F, pathIdOffset);
+					strategyPath = encodePathId(heavyLeaf, heavyType, Side::IN_F, pathIdOffset);
 				}
 
 				const int leftPathWLeafPreL = rightIndexer.preRToPreL[rightIndexer.preLToPreR[wPreL] + sizeW - 1];
 				tmpCost = static_cast<StrategyCost>(sizeW) * krSumV + cost2L[wPostL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
-					strategyPath = encodeAptedPathId(leftPathWLeafPreL, PathType::LEFT, Side::IN_G, pathIdOffset);
+					strategyPath = encodePathId(leftPathWLeafPreL, PathType::LEFT, Side::IN_G, pathIdOffset);
 				}
 
 				const int rightPathWLeafPreL = wPreL + sizeW - 1;
 				tmpCost = static_cast<StrategyCost>(sizeW) * revKrSumV + cost2R[wPostL];
 				if(tmpCost < minCost) {
 					minCost = tmpCost;
-					strategyPath = encodeAptedPathId(rightPathWLeafPreL, PathType::RIGHT, Side::IN_G, pathIdOffset);
+					strategyPath = encodePathId(rightPathWLeafPreL, PathType::RIGHT, Side::IN_G, pathIdOffset);
 				}
 
 				tmpCost = static_cast<StrategyCost>(sizeW) * descSumV + cost2H[wPostL];
@@ -537,7 +537,7 @@ inline EncodedAptedStrategyTable computeRtedStrategy(
 					minCost = tmpCost;
 					int heavyLeaf = rightIndexer.heavyPathLeaf[wPreL];
 					PathType heavyType = classifyHeavyPathType(rightIndexer, wPreL);
-					strategyPath = encodeAptedPathId(heavyLeaf, heavyType, Side::IN_G, pathIdOffset);
+					strategyPath = encodePathId(heavyLeaf, heavyType, Side::IN_G, pathIdOffset);
 				}
 			}
 
@@ -590,6 +590,6 @@ inline EncodedAptedStrategyTable computeRtedStrategy(
 	return strategy;
 }
 
-} // namespace aptedDetail
+} // namespace tedDetail
 
-#endif // TRACELIB_APTED_STRATEGY_COMPUTATION_HPP
+#endif // TRACELIB_TREEDIST_STRATEGY_COMPUTATION_HPP

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <tracelib/apted/common.hpp>
+#include <tracelib/treedist/common.hpp>
 #include <tracelib/callingContextTree.hpp>
 
 #include <memory>
@@ -48,7 +48,7 @@ auto makeSemanticPipelineCostModel(
 	);
 	const unsigned long baseCost = config.baseCost;
 
-	return AptedCostModel{
+	return CostModel{
 		[baseCost](const CCTNode<NodeData>& node) -> unsigned long {
 			return node.subtreeSize * baseCost;
 		},

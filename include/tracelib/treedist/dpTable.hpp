@@ -1,23 +1,23 @@
-#ifndef TRACELIB_APTED_DP_TABLE_HPP
-#define TRACELIB_APTED_DP_TABLE_HPP
+#ifndef TRACELIB_TREEDIST_DP_TABLE_HPP
+#define TRACELIB_TREEDIST_DP_TABLE_HPP
 
 #include <iostream>
 #include <limits>
 #include <string>
 #include <unordered_map>
 
-#include <tracelib/apted/dpTableStorage.hpp>
+#include <tracelib/treedist/dpTableStorage.hpp>
 #include <tracelib/callingContextTree.hpp>
 
-namespace aptedDetail {
+namespace tedDetail {
 
-template <class NodeData, class Storage = DenseTableStorage>
+template <class NodeData>
 struct DPTable {
 	using Node = CCTNode<NodeData>;
 	using value_type = unsigned long;
 	static constexpr value_type UNINITIALIZED = std::numeric_limits<value_type>::max();
 
-	Storage storage{};
+	DenseTableStorage storage{};
 
 	DPTable() = default;
 
@@ -82,13 +82,13 @@ struct DPTable {
 	}
 
 	void dumpDiagnostics(const std::string& label) const {
-		std::cerr << "[APTED-DPTable] " << label << " (" << rows() << " x " << cols() << ")\n";
+		std::cerr << "[TED-DPTable] " << label << " (" << rows() << " x " << cols() << ")\n";
 		if(empty()) {
-			std::cerr << "[APTED-DPTable]   (empty)\n";
+			std::cerr << "[TED-DPTable]   (empty)\n";
 			return;
 		}
 
-		std::cerr << "[APTED-DPTable]      ";
+		std::cerr << "[TED-DPTable]      ";
 		for(std::size_t col = 0; col < cols(); ++col) {
 			std::cerr << col << "\t";
 		}
@@ -97,9 +97,9 @@ struct DPTable {
 		std::unordered_map<value_type, std::size_t> frequency;
 		std::size_t storedCells = 0;
 		for(std::size_t row = 0; row < rows(); ++row) {
-			std::cerr << "[APTED-DPTable]  " << row << " | ";
+			std::cerr << "[TED-DPTable]  " << row << " | ";
 			for(std::size_t col = 0; col < cols(); ++col) {
-				if(storage.hasEntry(row, col)) {
+				if(storage.contains(row, col)) {
 					value_type val = storage.at(row, col);
 					std::cerr << val << "\t";
 					++frequency[val];
@@ -119,13 +119,13 @@ struct DPTable {
 				mostCommonValue = val;
 			}
 		}
-		std::cerr << "[APTED-DPTable]   Most common value: " << mostCommonValue
+		std::cerr << "[TED-DPTable]   Most common value: " << mostCommonValue
 				  << " (occurs " << highestCount << " times out of "
 				  << storedCells << " stored cells, "
 				  << (rows() * cols()) << " total cells)\n";
 	}
 };
 
-} // namespace aptedDetail
+} // namespace tedDetail
 
-#endif // TRACELIB_APTED_DP_TABLE_HPP
+#endif // TRACELIB_TREEDIST_DP_TABLE_HPP

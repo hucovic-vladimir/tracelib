@@ -1,14 +1,14 @@
-#ifndef TRACELIB_APTED_STRATEGY_TABLE_HPP
-#define TRACELIB_APTED_STRATEGY_TABLE_HPP
+#ifndef TRACELIB_TREEDIST_STRATEGY_TABLE_HPP
+#define TRACELIB_TREEDIST_STRATEGY_TABLE_HPP
 
 #include <cstdlib>
 #include <cstddef>
 #include <stdexcept>
-#include <vector>
 
-#include <tracelib/apted/tedEnums.hpp>
+#include <tracelib/treedist/flatMatrix.hpp>
+#include <tracelib/treedist/tedEnums.hpp>
 
-namespace aptedDetail {
+namespace tedDetail {
 
 // Encoded strategy table for full APTED all-path strategy.
 // - Sign encodes LEFT path (< 0 means LEFT, > 0 means RIGHT/INNER)
@@ -19,45 +19,43 @@ namespace aptedDetail {
 // RIGHT vs INNER is decoded later from subtree boundaries:
 // a positive path id that equals rightmost leaf preL of current subtree is RIGHT,
 // otherwise it is INNER.
-struct EncodedAptedStrategyTable {
-	int leftSize = 0;
-	int rightSize = 0;
-	std::vector<int> data{};
+struct EncodedStrategyTable {
+	FlatMatrix<int> matrix{};
 
-	EncodedAptedStrategyTable() = default;
+	EncodedStrategyTable() = default;
 
-	EncodedAptedStrategyTable(int leftSizeValue, int rightSizeValue) {
-		reset(leftSizeValue, rightSizeValue);
-	}
+	EncodedStrategyTable(int leftSize, int rightSize)
+		: matrix(static_cast<std::size_t>(leftSize), static_cast<std::size_t>(rightSize)) {}
 
-	void reset(int leftSizeValue, int rightSizeValue) {
-		leftSize = leftSizeValue;
-		rightSize = rightSizeValue;
-		data.assign(static_cast<std::size_t>(leftSize) * static_cast<std::size_t>(rightSize), 0);
+	void reset(int leftSize, int rightSize) {
+		matrix.reset(static_cast<std::size_t>(leftSize), static_cast<std::size_t>(rightSize));
 	}
 
 	int& at(int leftPreL, int rightPreL) {
-		return data.at(static_cast<std::size_t>(leftPreL) * static_cast<std::size_t>(rightSize) + static_cast<std::size_t>(rightPreL));
+		return matrix.at(static_cast<std::size_t>(leftPreL), static_cast<std::size_t>(rightPreL));
 	}
 
 	const int& at(int leftPreL, int rightPreL) const {
-		return data.at(static_cast<std::size_t>(leftPreL) * static_cast<std::size_t>(rightSize) + static_cast<std::size_t>(rightPreL));
+		return matrix.at(static_cast<std::size_t>(leftPreL), static_cast<std::size_t>(rightPreL));
 	}
 
 	int* rowData(int leftPreL) {
-		return data.data() + static_cast<std::size_t>(leftPreL) * static_cast<std::size_t>(rightSize);
+		return matrix[static_cast<std::size_t>(leftPreL)];
 	}
+
+	int leftSize() const { return static_cast<int>(matrix.rows()); }
+	int rightSize() const { return static_cast<int>(matrix.cols()); }
 };
 
-struct EncodedAptedPathDescriptor {
+struct EncodedPathDescriptor {
 	Side side = Side::IN_F;
 	PathType type = PathType::INNER;
 	int leafPreL = -1;
 };
 
-inline int encodeAptedPathId(int leafPreL, PathType pathType, Side side, int pathIdOffset) {
+inline int encodePathId(int leafPreL, PathType pathType, Side side, int pathIdOffset) {
 	if(leafPreL < 0) {
-		throw std::invalid_argument("Cannot encode APTED path id for negative preL.");
+		throw std::invalid_argument("Cannot encode path id for negative preL.");
 	}
 
 	int ownerOffset = side == Side::IN_G ? pathIdOffset : 0;
@@ -68,22 +66,22 @@ inline int encodeAptedPathId(int leafPreL, PathType pathType, Side side, int pat
 	return encoded;
 }
 
-inline Side decodeAptedPathSide(int encodedPathId, int pathIdOffset) {
+inline Side decodePathSide(int encodedPathId, int pathIdOffset) {
 	if(encodedPathId == 0) {
-		throw std::invalid_argument("Encoded APTED path id cannot be zero.");
+		throw std::invalid_argument("Encoded path id cannot be zero.");
 	}
 	const int rawPathNode = std::abs(encodedPathId) - 1;
 	return rawPathNode < pathIdOffset ? Side::IN_F : Side::IN_G;
 }
 
-inline PathType decodeAptedPathType(
+inline PathType decodePathType(
 	int encodedPathId,
 	int pathIdOffset,
 	int currentRootPreL,
 	int currentSubtreeSize
 ) {
 	if(encodedPathId == 0) {
-		throw std::invalid_argument("Encoded APTED path id cannot be zero.");
+		throw std::invalid_argument("Encoded path id cannot be zero.");
 	}
 
 	if(encodedPathId < 0) {
@@ -102,15 +100,15 @@ inline PathType decodeAptedPathType(
 	return PathType::INNER;
 }
 
-inline EncodedAptedPathDescriptor decodeAptedPathDescriptor(
+inline EncodedPathDescriptor decodePathDescriptor(
 	int encodedPathId,
 	int pathIdOffset,
 	int currentRootPreL,
 	int currentSubtreeSize
 ) {
-	EncodedAptedPathDescriptor descriptor{};
-	descriptor.side = decodeAptedPathSide(encodedPathId, pathIdOffset);
-	descriptor.type = decodeAptedPathType(encodedPathId, pathIdOffset, currentRootPreL, currentSubtreeSize);
+	EncodedPathDescriptor descriptor{};
+	descriptor.side = decodePathSide(encodedPathId, pathIdOffset);
+	descriptor.type = decodePathType(encodedPathId, pathIdOffset, currentRootPreL, currentSubtreeSize);
 
 	int rawPathNode = std::abs(encodedPathId) - 1;
 	if(descriptor.side == Side::IN_G) {
@@ -120,6 +118,6 @@ inline EncodedAptedPathDescriptor decodeAptedPathDescriptor(
 	return descriptor;
 }
 
-} // namespace aptedDetail
+} // namespace tedDetail
 
-#endif // TRACELIB_APTED_STRATEGY_TABLE_HPP
+#endif // TRACELIB_TREEDIST_STRATEGY_TABLE_HPP

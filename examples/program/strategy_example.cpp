@@ -4,7 +4,7 @@
 #include <vector>
 
 #include <tracelib.hpp>
-#include <tracelib/apted/costModels/unitCostModel.hpp>
+#include <tracelib/treedist/costModels/unitCostModel.hpp>
 
 namespace {
 
@@ -35,20 +35,20 @@ const char* pathTypeName(PathType type) {
 
 template <class IndexerT>
 void printDecodedCell(
-    const apted_detail::EncodedAptedStrategyTable& strategy,
+    const tedDetail::EncodedStrategyTable& strategy,
     const IndexerT& fIndexer,
     const IndexerT& gIndexer,
     int fPreL,
     int gPreL) {
   const int encodedPathId = strategy.at(fPreL, gPreL);
-  const Side side = apted_detail::decodeAptedPathSide(encodedPathId, strategy.leftSize);
-  const apted_detail::EncodedAptedPathDescriptor descriptor = side == Side::IN_F
-      ? apted_detail::decodeAptedPathDescriptor(
+  const Side side = tedDetail::decodePathSide(encodedPathId, strategy.leftSize);
+  const tedDetail::EncodedPathDescriptor descriptor = side == Side::IN_F
+      ? tedDetail::decodePathDescriptor(
             encodedPathId,
             strategy.leftSize,
             fPreL,
             fIndexer.data.sizes.at(fPreL))
-      : apted_detail::decodeAptedPathDescriptor(
+      : tedDetail::decodePathDescriptor(
             encodedPathId,
             strategy.leftSize,
             gPreL,
@@ -63,9 +63,9 @@ void printDecodedCell(
 }
 
 void printStrategy(
-    const apted_detail::EncodedAptedStrategyTable& strategy,
-    const apted_detail::BoundaryPathIndexer<NodeT>& fIndexer,
-    const apted_detail::BoundaryPathIndexer<NodeT>& gIndexer,
+    const tedDetail::EncodedStrategyTable& strategy,
+    const tedDetail::BoundaryPathIndexer<NodeT>& fIndexer,
+    const tedDetail::BoundaryPathIndexer<NodeT>& gIndexer,
     TreeT& fTree,
     TreeT& gTree) {
   fTree.assignPostOrderIds();
@@ -124,9 +124,9 @@ void runCase(const std::string& caseName, const std::string& fInput, const std::
   std::cout << "G tree:\n" << gTree.toString() << "\n";
 
   assignFunctionNameIds(fTree, gTree);
-  aptedDetail::TreeIndexer<NodeT> fIndexer(*fTree.getActualRootNode(), unitCostModel);
-  aptedDetail::TreeIndexer<NodeT> gIndexer(*gTree.getActualRootNode(), unitCostModel);
-  aptedDetail::EncodedAptedStrategyTable strategy = aptedDetail::computeOptStrategyAllPaths(fIndexer.data, gIndexer.data);
+  tedDetail::TreeIndexer<NodeT> fIndexer(*fTree.getActualRootNode(), unitCostModel);
+  tedDetail::TreeIndexer<NodeT> gIndexer(*gTree.getActualRootNode(), unitCostModel);
+  tedDetail::EncodedStrategyTable strategy = tedDetail::computeOptStrategyAllPaths(fIndexer.data, gIndexer.data);
 
   printStrategy(strategy, fIndexer, gIndexer, fTree, gTree);
 }

@@ -1,8 +1,8 @@
-#ifndef TRACELIB_APTED_COMMON_HPP
-#define TRACELIB_APTED_COMMON_HPP
+#ifndef TRACELIB_TREEDIST_COMMON_HPP
+#define TRACELIB_TREEDIST_COMMON_HPP
 
 #include <tracelib/callingContextTree.hpp>
-#include <tracelib/apted/tedEnums.hpp>
+#include <tracelib/treedist/tedEnums.hpp>
 
 #include <concepts>
 #include <functional>
@@ -13,17 +13,17 @@ template<class NodeData>
 using EditOperation = Operation<CCTNode<NodeData>>;
 
 template<class InsertCostFn, class DeleteCostFn, class UpdateCostFn>
-struct AptedCostModel {
+struct CostModel {
 	InsertCostFn insertCost;
 	DeleteCostFn deleteCost;
 	UpdateCostFn updateCost;
 };
 
 template<class InsertCostFn, class DeleteCostFn, class UpdateCostFn>
-AptedCostModel(InsertCostFn, DeleteCostFn, UpdateCostFn) -> AptedCostModel<InsertCostFn, DeleteCostFn, UpdateCostFn>;
+CostModel(InsertCostFn, DeleteCostFn, UpdateCostFn) -> CostModel<InsertCostFn, DeleteCostFn, UpdateCostFn>;
 
 template<class NodeData, class CostModel>
-concept AptedCostModelFor = requires(
+concept CostModelFor = requires(
 	const CostModel& costModel,
 	const CCTNode<NodeData>& left,
 	const CCTNode<NodeData>& right
@@ -67,10 +67,10 @@ void assignFunctionNameIds(
 }
 
 
-using aptedDetail::Side;
-using aptedDetail::PathType;
+using tedDetail::Side;
+using tedDetail::PathType;
 
-namespace aptedDetail {
+namespace tedDetail {
 
 enum class ForestDecision : unsigned char {
 	TERMINAL,
@@ -131,6 +131,6 @@ unsigned long orientedMatchCost(
 	return treesSwapped ? costMatch(costModel, right, left) : costMatch(costModel, left, right);
 }
 
-} // namespace aptedDetail
+} // namespace tedDetail
 
-#endif // TRACELIB_APTED_COMMON_HPP
+#endif // TRACELIB_TREEDIST_COMMON_HPP

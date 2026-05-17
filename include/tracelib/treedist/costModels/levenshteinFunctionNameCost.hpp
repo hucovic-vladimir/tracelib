@@ -1,6 +1,6 @@
 #pragma once
 
-#include <tracelib/apted/common.hpp>
+#include <tracelib/treedist/common.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -123,7 +123,7 @@ inline auto makeLevenshteinFunctionNameCostModel(
 ) {
 	const unsigned long insertDeleteCost = config.insertDeleteCost;
 
-	return AptedCostModel{
+	return CostModel{
 		[insertDeleteCost](const auto&) -> unsigned long {
 			return insertDeleteCost;
 		},
@@ -229,7 +229,7 @@ auto makeLevenshteinFunctionNameCostModel(
 		buildFunctionNameIndexByPostOrder(rightTree, *precomputedCosts)
 	);
 
-	return AptedCostModel{
+	return CostModel{
 		[insertDeleteCost](const auto&) -> unsigned long {
 			return insertDeleteCost;
 		},

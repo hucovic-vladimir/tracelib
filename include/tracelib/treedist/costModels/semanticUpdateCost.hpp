@@ -1,7 +1,7 @@
 #pragma once
 
-#include <tracelib/apted/common.hpp>
-#include <tracelib/apted/modelWrappers/onnxNliDeberta.hpp>
+#include <tracelib/treedist/common.hpp>
+#include <tracelib/treedist/modelWrappers/onnxNliDeberta.hpp>
 #include <tracelib/callingContextTree.hpp>
 
 #include <cstddef>
@@ -65,8 +65,8 @@ private:
 };
 
 template <class CachePtr>
-auto makeLazySemanticAptedCostModel(CachePtr updateCosts, unsigned long insertDeleteCost) {
-	return AptedCostModel{
+auto makeLazySemanticCostModel(CachePtr updateCosts, unsigned long insertDeleteCost) {
+	return CostModel{
 		[insertDeleteCost](const auto&) -> unsigned long {
 			return insertDeleteCost;
 		},
@@ -96,7 +96,7 @@ auto makeSemanticUpdateCostModel(
 		config
 	);
 
-	return semanticUpdateCostDetail::makeLazySemanticAptedCostModel(std::move(updateCosts), insertDeleteCost);
+	return semanticUpdateCostDetail::makeLazySemanticCostModel(std::move(updateCosts), insertDeleteCost);
 }
 
 template <class NodeData>
@@ -120,5 +120,5 @@ auto makeSemanticUpdateCostModel(
 		config
 	);
 
-	return semanticUpdateCostDetail::makeLazySemanticAptedCostModel(std::move(updateCosts), insertDeleteCost);
+	return semanticUpdateCostDetail::makeLazySemanticCostModel(std::move(updateCosts), insertDeleteCost);
 }

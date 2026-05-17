@@ -1,9 +1,9 @@
-#ifndef TRACELIB_APTED_TREE_INDEX_DATA_HPP
-#define TRACELIB_APTED_TREE_INDEX_DATA_HPP
+#ifndef TRACELIB_TREEDIST_TREE_INDEX_DATA_HPP
+#define TRACELIB_TREEDIST_TREE_INDEX_DATA_HPP
 
 #include <vector>
 
-namespace aptedDetail {
+namespace tedDetail {
 
 struct TreeIndexData {
 	std::vector<int> sizes{};
@@ -33,6 +33,6 @@ struct TreeIndexData {
 	bool isLeaf(int preL) const { return children[preL].empty(); }
 };
 
-} // namespace aptedDetail
+} // namespace tedDetail
 
-#endif // TRACELIB_APTED_TREE_INDEX_DATA_HPP
+#endif // TRACELIB_TREEDIST_TREE_INDEX_DATA_HPP

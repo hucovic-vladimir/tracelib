@@ -1,6 +1,6 @@
-#include "tracelib/apted/modelWrappers/onnxStsCrossEncoder.hpp"
+#include "tracelib/treedist/modelWrappers/onnxStsCrossEncoder.hpp"
 
-#include "tracelib/apted/modelWrappers/detail/onnxTextRuntime.hpp"
+#include "tracelib/treedist/modelWrappers/detail/onnxTextRuntime.hpp"
 
 #include <algorithm>
 #include <cmath>

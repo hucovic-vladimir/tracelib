@@ -1,6 +1,6 @@
-#include "tracelib/apted/modelWrappers/onnxNliDeberta.hpp"
+#include "tracelib/treedist/modelWrappers/onnxNliDeberta.hpp"
 
-#include "tracelib/apted/modelWrappers/detail/onnxTextRuntime.hpp"
+#include "tracelib/treedist/modelWrappers/detail/onnxTextRuntime.hpp"
 
 #include <algorithm>
 #include <array>

@@ -1,14 +1,14 @@
-#ifndef TRACELIB_APTED_STRATEGY_ROW_POOL_HPP
-#define TRACELIB_APTED_STRATEGY_ROW_POOL_HPP
+#ifndef TRACELIB_TREEDIST_STRATEGY_ROW_POOL_HPP
+#define TRACELIB_TREEDIST_STRATEGY_ROW_POOL_HPP
 
 #include <algorithm>
 #include <cstddef>
 #include <vector>
 
-namespace aptedDetail {
+namespace tedDetail {
 
 template <class StrategyCost>
-struct AptedStrategyRowPool {
+struct StrategyRowPool {
 	std::vector<std::vector<StrategyCost>> rows{};
 
 	std::vector<StrategyCost> acquire(std::size_t width) {
@@ -32,6 +32,6 @@ struct AptedStrategyRowPool {
 	}
 };
 
-} // namespace aptedDetail
+} // namespace tedDetail
 
-#endif // TRACELIB_APTED_STRATEGY_ROW_POOL_HPP
+#endif // TRACELIB_TREEDIST_STRATEGY_ROW_POOL_HPP

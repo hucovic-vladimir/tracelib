@@ -1,14 +1,14 @@
-#ifndef TRACELIB_APTED_BOUNDARY_PATH_INDEXER_HPP
-#define TRACELIB_APTED_BOUNDARY_PATH_INDEXER_HPP
+#ifndef TRACELIB_TREEDIST_BOUNDARY_PATH_INDEXER_HPP
+#define TRACELIB_TREEDIST_BOUNDARY_PATH_INDEXER_HPP
 
 #include <cstddef>
 #include <unordered_map>
 #include <vector>
 
-#include <tracelib/apted/common.hpp>
-#include <tracelib/apted/treeIndexData.hpp>
+#include <tracelib/treedist/common.hpp>
+#include <tracelib/treedist/treeIndexData.hpp>
 
-namespace aptedDetail {
+namespace tedDetail {
 
 	template <class NodeData>
 		CCTNode<NodeData>* getOwningTreeRoot(CCTNode<NodeData>& node) {
@@ -303,6 +303,6 @@ namespace aptedDetail {
 				std::unordered_map<CCTNode<NodeData>*, TreeIndexer<NodeData>> indexers{};
 		};
 
-} // namespace aptedDetail
+} // namespace tedDetail
 
-#endif // TRACELIB_APTED_BOUNDARY_PATH_INDEXER_HPP
+#endif // TRACELIB_TREEDIST_BOUNDARY_PATH_INDEXER_HPP

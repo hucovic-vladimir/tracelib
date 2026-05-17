@@ -54,11 +54,11 @@ if(TRACELIB_ENABLE_EMBEDDINGS)
     pkg_check_modules(ONNXRUNTIME REQUIRED IMPORTED_TARGET libonnxruntime)
     add_subdirectory(external/tokenizers-cpp external/tokenizers-cpp-build EXCLUDE_FROM_ALL)
     target_sources(${PROJECT_NAME} PRIVATE
-        ${SRC_DIR}/apted/modelWrappers/onnxTextEmbedder.cpp
-        ${SRC_DIR}/apted/modelWrappers/onnxNliDeberta.cpp
-        ${SRC_DIR}/apted/modelWrappers/detail/onnxTextRuntime.cpp
-        ${SRC_DIR}/apted/modelWrappers/onnxStsCrossEncoder.cpp
-        ${SRC_DIR}/apted/costModels/semanticUpdateCost.cpp
+        ${SRC_DIR}/treedist/modelWrappers/onnxTextEmbedder.cpp
+        ${SRC_DIR}/treedist/modelWrappers/onnxNliDeberta.cpp
+        ${SRC_DIR}/treedist/modelWrappers/detail/onnxTextRuntime.cpp
+        ${SRC_DIR}/treedist/modelWrappers/onnxStsCrossEncoder.cpp
+        ${SRC_DIR}/treedist/costModels/semanticUpdateCost.cpp
     )
     target_compile_definitions(${PROJECT_NAME} PUBLIC TRACELIB_ENABLE_EMBEDDINGS)
     target_link_libraries(${PROJECT_NAME}
