@@ -4,6 +4,7 @@
 #include <vector>
 
 #include <tracelib.hpp>
+#include <tracelib/apted/costModels/unitCostModel.hpp>
 
 namespace {
 

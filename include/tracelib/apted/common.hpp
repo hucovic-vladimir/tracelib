@@ -4,10 +4,8 @@
 #include <tracelib/callingContextTree.hpp>
 
 #include <concepts>
-#include <cstddef>
 #include <functional>
 #include <string_view>
-#include <type_traits>
 #include <unordered_map>
 
 template<class NodeData>
@@ -67,44 +65,6 @@ void assignFunctionNameIds(
 	assignTree(rightTree);
 }
 
-inline constexpr auto aptedUnitInsertCost = [](const auto&) -> unsigned long {
-	return 1UL;
-};
-
-inline constexpr auto aptedUnitDeleteCost = [](const auto&) -> unsigned long {
-	return 1UL;
-};
-
-inline constexpr auto aptedUnitUpdateCost = [](const auto& left, const auto& right) -> unsigned long {
-	return sameNodeLabel(left, right) ? 0UL : 1UL;
-};
-
-using UnitCostModel = AptedCostModel<
-	decltype(aptedUnitInsertCost),
-	decltype(aptedUnitDeleteCost),
-	decltype(aptedUnitUpdateCost)
->;
-
-inline constexpr UnitCostModel unitCostModel{
-	aptedUnitInsertCost,
-	aptedUnitDeleteCost,
-	aptedUnitUpdateCost
-};
-
-template <class NodeData>
-inline auto makePreferentialMatchCostModel(unsigned long baseCost = 1UL) {
-	return AptedCostModel{
-		[baseCost](const CCTNode<NodeData>& node) -> unsigned long {
-			return node.subtreeSize * baseCost;
-		},
-		[baseCost](const CCTNode<NodeData>& node) -> unsigned long {
-			return node.subtreeSize * baseCost;
-		},
-		[](const CCTNode<NodeData>& left, const CCTNode<NodeData>& right) -> unsigned long {
-			return sameNodeLabel(left, right) ? 0UL : 1UL;
-		}
-	};
-}
 
 enum class Side {
 	IN_F,
@@ -147,30 +107,16 @@ inline ForestDecision chooseForestDecision(
 
 template <class NodeData, class CostModel>
 unsigned long costInsert(const CostModel& costModel, const CCTNode<NodeData>& node) {
-	if constexpr(std::same_as<std::remove_cvref_t<CostModel>, UnitCostModel>) {
-		(void)costModel;
-		(void)node;
-		return 1UL;
-	}
 	return static_cast<unsigned long>(std::invoke(costModel.insertCost, node));
 }
 
 template <class NodeData, class CostModel>
 unsigned long costDelete(const CostModel& costModel, const CCTNode<NodeData>& node) {
-	if constexpr(std::same_as<std::remove_cvref_t<CostModel>, UnitCostModel>) {
-		(void)costModel;
-		(void)node;
-		return 1UL;
-	}
 	return static_cast<unsigned long>(std::invoke(costModel.deleteCost, node));
 }
 
 template <class NodeData, class CostModel>
 unsigned long costMatch(const CostModel& costModel, const CCTNode<NodeData>& left, const CCTNode<NodeData>& right) {
-	if constexpr(std::same_as<std::remove_cvref_t<CostModel>, UnitCostModel>) {
-		(void)costModel;
-		return sameNodeLabel(left, right) ? 0UL : 1UL;
-	}
 	return static_cast<unsigned long>(std::invoke(costModel.updateCost, left, right));
 }
 

@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <unordered_map>
 #include <tracelib/apted/common.hpp>
+#include <tracelib/apted/costModels/unitCostModel.hpp>
 #include <tracelib/apted/dpTable.hpp>
 #include <tracelib/apted/strategyTable.hpp>
 #include <tracelib/apted/boundaryPathIndexer.hpp>

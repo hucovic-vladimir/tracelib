@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <tracelib/apted/common.hpp>
+#include <tracelib/apted/costModels/unitCostModel.hpp>
 #include <tracelib/apted/strategyTable.hpp>
 #include <tracelib/apted/strategyRowPool.hpp>
 #include <tracelib/apted/boundaryPathIndexer.hpp>
