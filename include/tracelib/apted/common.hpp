@@ -2,6 +2,7 @@
 #define TRACELIB_APTED_COMMON_HPP
 
 #include <tracelib/callingContextTree.hpp>
+#include <tracelib/apted/tedEnums.hpp>
 
 #include <concepts>
 #include <functional>
@@ -66,21 +67,8 @@ void assignFunctionNameIds(
 }
 
 
-enum class Side {
-	IN_F,
-	IN_G
-};
-
-enum class PathType {
-	LEFT,
-	RIGHT,
-	INNER
-};
-
-enum class StrategyType {
-	APTED,
-	RTED
-};
+using aptedDetail::Side;
+using aptedDetail::PathType;
 
 namespace aptedDetail {
 

@@ -47,12 +47,12 @@ void printDecodedCell(
             encodedPathId,
             strategy.leftSize,
             fPreL,
-            fIndexer.sizes.at(fPreL))
+            fIndexer.data.sizes.at(fPreL))
       : apted_detail::decodeAptedPathDescriptor(
             encodedPathId,
             strategy.leftSize,
             gPreL,
-            gIndexer.sizes.at(gPreL));
+            gIndexer.data.sizes.at(gPreL));
 
   std::cout << "cell[" << fPreL << "][" << gPreL << "]="
             << encodedPathId
@@ -124,10 +124,9 @@ void runCase(const std::string& caseName, const std::string& fInput, const std::
   std::cout << "G tree:\n" << gTree.toString() << "\n";
 
   assignFunctionNameIds(fTree, gTree);
-  apted_detail::StrategyComputation<NodeT, UnitCostModel> strategyComputation(fTree, gTree, unitCostModel);
-  apted_detail::EncodedAptedStrategyTable strategy = strategyComputation.getOptimalStrategy();
-  apted_detail::BoundaryPathIndexer<NodeT> fIndexer(*fTree.getActualRootNode(), unitCostModel);
-  apted_detail::BoundaryPathIndexer<NodeT> gIndexer(*gTree.getActualRootNode(), unitCostModel);
+  aptedDetail::TreeIndexer<NodeT> fIndexer(*fTree.getActualRootNode(), unitCostModel);
+  aptedDetail::TreeIndexer<NodeT> gIndexer(*gTree.getActualRootNode(), unitCostModel);
+  aptedDetail::EncodedAptedStrategyTable strategy = aptedDetail::computeOptStrategyAllPaths(fIndexer.data, gIndexer.data);
 
   printStrategy(strategy, fIndexer, gIndexer, fTree, gTree);
 }

@@ -73,16 +73,16 @@ unsigned long getBoundaryDeltaValue(
 	// APTED boundary delta represents the cost of editing the forests below both roots.
 	// For single-node subtrees this is not "size - 1" under custom costs; it is the
 	// accumulated subtree insert/delete cost without the root operation.
-	if(leftIndexer.sizes[leftPreL] == 1 && rightIndexer.sizes[rightPreL] == 1) {
+	if(leftIndexer.data.sizes[leftPreL] == 1 && rightIndexer.data.sizes[rightPreL] == 1) {
 		return 0UL;
 	}
-	if(leftIndexer.sizes[leftPreL] == 1) {
+	if(leftIndexer.data.sizes[leftPreL] == 1) {
 		const CCTNode<NodeData>& rightRoot = *rightIndexer.preLToNode[rightPreL];
 		return treesSwapped
 			? rightIndexer.preLToSumDelCost[rightPreL] - costDelete(costModel, rightRoot)
 			: rightIndexer.preLToSumInsCost[rightPreL] - costInsert(costModel, rightRoot);
 	}
-	if(rightIndexer.sizes[rightPreL] == 1) {
+	if(rightIndexer.data.sizes[rightPreL] == 1) {
 		const CCTNode<NodeData>& leftRoot = *leftIndexer.preLToNode[leftPreL];
 		return treesSwapped
 			? leftIndexer.preLToSumInsCost[leftPreL] - costInsert(costModel, leftRoot)
@@ -106,8 +106,8 @@ unsigned long spf1(
 	DPTable<NodeData, Storage>& delta,
 	const CostModel& costModel
 ) {
-	const int leftSize = leftIndexer.sizes[leftPreL];
-	const int rightSize = rightIndexer.sizes[rightPreL];
+	const int leftSize = leftIndexer.data.sizes[leftPreL];
+	const int rightSize = rightIndexer.data.sizes[rightPreL];
 	CCTNode<NodeData>& leftRoot = *leftIndexer.preLToNode[leftPreL];
 	CCTNode<NodeData>& rightRoot = *rightIndexer.preLToNode[rightPreL];
 
@@ -169,8 +169,8 @@ int computeKeyRoots(
 	keyRoots[index++] = subtreeRootNode;
 	int pathNode = pathID;
 	while(pathNode > subtreeRootNode) {
-		int parent = indexer.parents[pathNode];
-		for(int child : indexer.children[parent]) {
+		int parent = indexer.data.parents[pathNode];
+		for(int child : indexer.data.children[parent]) {
 			if(child != pathNode) {
 				index = computeKeyRoots(indexer, child, indexer.preLToLld[child], keyRoots, index);
 			}
@@ -191,8 +191,8 @@ int computeRevKeyRoots(
 	revKeyRoots[index++] = subtreeRootNode;
 	int pathNode = pathID;
 	while(pathNode > subtreeRootNode) {
-		int parent = indexer.parents[pathNode];
-		for(int child : indexer.children[parent]) {
+		int parent = indexer.data.parents[pathNode];
+		for(int child : indexer.data.children[parent]) {
 			if(child != pathNode) {
 				index = computeRevKeyRoots(indexer, child, indexer.preLToRld[child], revKeyRoots, index);
 			}
@@ -213,8 +213,8 @@ void treeEditDistLeft(
 	const CostModel& costModel,
 	bool treesSwapped = false
 ) {
-	int i = leftIndexer.preLToPostL[leftSubtree];
-	int j = rightIndexer.preLToPostL[rightSubtree];
+	int i = leftIndexer.data.preLToPostL[leftSubtree];
+	int j = rightIndexer.data.preLToPostL[rightSubtree];
 	int ioff = leftIndexer.postLToLld[i] - 1;
 	int joff = rightIndexer.postLToLld[j] - 1;
 	auto deleteCost = [&](const CCTNode<NodeData>& node) {
@@ -229,16 +229,16 @@ void treeEditDistLeft(
 
 	forestdist[0][0] = 0;
 	for(int i1 = 1; i1 <= i - ioff; ++i1) {
-		forestdist[i1][0] = forestdist[i1 - 1][0] + deleteCost(*leftIndexer.preLToNode[leftIndexer.postLToPreL[i1 + ioff]]);
+		forestdist[i1][0] = forestdist[i1 - 1][0] + deleteCost(*leftIndexer.preLToNode[leftIndexer.data.postLToPreL[i1 + ioff]]);
 	}
 	for(int j1 = 1; j1 <= j - joff; ++j1) {
-		forestdist[0][j1] = forestdist[0][j1 - 1] + insertCost(*rightIndexer.preLToNode[rightIndexer.postLToPreL[j1 + joff]]);
+		forestdist[0][j1] = forestdist[0][j1 - 1] + insertCost(*rightIndexer.preLToNode[rightIndexer.data.postLToPreL[j1 + joff]]);
 	}
 
 	for(int i1 = 1; i1 <= i - ioff; ++i1) {
 		for(int j1 = 1; j1 <= j - joff; ++j1) {
-			int leftPreL = leftIndexer.postLToPreL[i1 + ioff];
-				int rightPreL = rightIndexer.postLToPreL[j1 + joff];
+			int leftPreL = leftIndexer.data.postLToPreL[i1 + ioff];
+				int rightPreL = rightIndexer.data.postLToPreL[j1 + joff];
 				CCTNode<NodeData>* leftNode = leftIndexer.preLToNode[leftPreL];
 				CCTNode<NodeData>* rightNode = rightIndexer.preLToNode[rightPreL];
 
@@ -290,8 +290,8 @@ void treeEditDistRight(
 	const CostModel& costModel,
 	bool treesSwapped = false
 ) {
-	int i = leftIndexer.preLToPostR[leftSubtree];
-	int j = rightIndexer.preLToPostR[rightSubtree];
+	int i = leftIndexer.data.preLToPostR[leftSubtree];
+	int j = rightIndexer.data.preLToPostR[rightSubtree];
 	int ioff = leftIndexer.postRToRld[i] - 1;
 	int joff = rightIndexer.postRToRld[j] - 1;
 	auto deleteCost = [&](const CCTNode<NodeData>& node) {
@@ -306,16 +306,16 @@ void treeEditDistRight(
 
 	forestdist[0][0] = 0;
 	for(int i1 = 1; i1 <= i - ioff; ++i1) {
-		forestdist[i1][0] = forestdist[i1 - 1][0] + deleteCost(*leftIndexer.preLToNode[leftIndexer.postRToPreL[i1 + ioff]]);
+		forestdist[i1][0] = forestdist[i1 - 1][0] + deleteCost(*leftIndexer.preLToNode[leftIndexer.data.postRToPreL[i1 + ioff]]);
 	}
 	for(int j1 = 1; j1 <= j - joff; ++j1) {
-		forestdist[0][j1] = forestdist[0][j1 - 1] + insertCost(*rightIndexer.preLToNode[rightIndexer.postRToPreL[j1 + joff]]);
+		forestdist[0][j1] = forestdist[0][j1 - 1] + insertCost(*rightIndexer.preLToNode[rightIndexer.data.postRToPreL[j1 + joff]]);
 	}
 
 	for(int i1 = 1; i1 <= i - ioff; ++i1) {
 		for(int j1 = 1; j1 <= j - joff; ++j1) {
-			int leftPreL = leftIndexer.postRToPreL[i1 + ioff];
-				int rightPreL = rightIndexer.postRToPreL[j1 + joff];
+			int leftPreL = leftIndexer.data.postRToPreL[i1 + ioff];
+				int rightPreL = rightIndexer.data.postRToPreL[j1 + joff];
 				CCTNode<NodeData>* leftNode = leftIndexer.preLToNode[leftPreL];
 				CCTNode<NodeData>* rightNode = rightIndexer.preLToNode[rightPreL];
 
@@ -369,8 +369,8 @@ unsigned long spfL(
 	int rightCurrent = rightIndexer.getCurrentNode();
 
 	scratch.prepareForestDist(
-		static_cast<std::size_t>(leftIndexer.sizes[leftCurrent]),
-		static_cast<std::size_t>(rightIndexer.sizes[rightCurrent])
+		static_cast<std::size_t>(leftIndexer.data.sizes[leftCurrent]),
+		static_cast<std::size_t>(rightIndexer.data.sizes[rightCurrent])
 	);
 	std::vector<int>& keyRoots = scratch.keyRoots;
 	int firstKeyRoot = computeKeyRoots(
@@ -394,7 +394,7 @@ unsigned long spfL(
 			treesSwapped
 		);
 	}
-	return forestdist[leftIndexer.sizes[leftCurrent]][rightIndexer.sizes[rightCurrent]];
+	return forestdist[leftIndexer.data.sizes[leftCurrent]][rightIndexer.data.sizes[rightCurrent]];
 }
 
 template <class NodeData, class Storage>
@@ -424,8 +424,8 @@ unsigned long spfR(
 	int rightCurrent = rightIndexer.getCurrentNode();
 
 	scratch.prepareForestDist(
-		static_cast<std::size_t>(leftIndexer.sizes[leftCurrent]),
-		static_cast<std::size_t>(rightIndexer.sizes[rightCurrent])
+		static_cast<std::size_t>(leftIndexer.data.sizes[leftCurrent]),
+		static_cast<std::size_t>(rightIndexer.data.sizes[rightCurrent])
 	);
 	std::vector<int>& revKeyRoots = scratch.keyRoots;
 	int firstKeyRoot = computeRevKeyRoots(
@@ -449,7 +449,7 @@ unsigned long spfR(
 			treesSwapped
 		);
 	}
-	return forestdist[leftIndexer.sizes[leftCurrent]][rightIndexer.sizes[rightCurrent]];
+	return forestdist[leftIndexer.data.sizes[leftCurrent]][rightIndexer.data.sizes[rightCurrent]];
 }
 
 template <class NodeData, class Storage>
@@ -500,7 +500,7 @@ std::vector<CCTNode<NodeData>*> getRelevantSubtreesForEncodedPath(
 		if(current == subtreeRootPreL) {
 			break;
 		}
-		current = indexer.parents[current];
+		current = indexer.data.parents[current];
 		if(current < 0) {
 			throw std::logic_error("Encoded strategy path leaf is outside current subtree.");
 		}
@@ -511,7 +511,7 @@ std::vector<CCTNode<NodeData>*> getRelevantSubtreesForEncodedPath(
 	for(std::size_t pathIndex = 0; pathIndex < pathNodes.size(); ++pathIndex) {
 		const int pathNode = pathNodes[pathIndex];
 		const int nextPathNode = pathIndex + 1 < pathNodes.size() ? pathNodes[pathIndex + 1] : -1;
-		for(int childPreL : indexer.children[pathNode]) {
+		for(int childPreL : indexer.data.children[pathNode]) {
 			if(childPreL != nextPathNode) {
 				relevantSubtrees.push_back(indexer.preLToNode[childPreL]);
 			}
@@ -558,8 +558,8 @@ unsigned long spfA(
 	CCTNode<NodeData>* lFNode = nullptr;
 	int currentSubtreePreL1 = it1.getCurrentNode();
 	int currentSubtreePreL2 = it2.getCurrentNode();
-	int subtreeSize1 = it1.sizes[currentSubtreePreL1];
-	int subtreeSize2 = it2.sizes[currentSubtreePreL2];
+	int subtreeSize1 = it1.data.sizes[currentSubtreePreL1];
+	int subtreeSize2 = it2.data.sizes[currentSubtreePreL2];
 	scratch.prepareInnerPath(
 		static_cast<std::size_t>(subtreeSize1),
 		static_cast<std::size_t>(subtreeSize2),
@@ -585,8 +585,8 @@ unsigned long spfA(
 	int endPathNode = pathID;
 	int it1PreLoff = endPathNode;
 	int it2PreLoff = currentSubtreePreL2;
-	int it1PreRoff = it1.preLToPreR[endPathNode];
-	int it2PreRoff = it2.preLToPreR[it2PreLoff];
+	int it1PreRoff = it1.data.preLToPreR[endPathNode];
+	int it2PreRoff = it2.data.preLToPreR[it2PreLoff];
 
 	int rFlast, lFlast, endPathNode_in_preR, startPathNode_in_preR, parent_of_endPathNode, parent_of_endPathNode_in_preR;
 	int lFfirst, rFfirst, rGlast, rGfirst, lGfirst, rG_in_preL, rGminus1_in_preL, parent_of_rG_in_preL, lGlast;
@@ -606,13 +606,13 @@ unsigned long spfA(
 
 	while(endPathNode >= currentSubtreePreL1) {
 		it1PreLoff = endPathNode;
-		it1PreRoff = it1.preLToPreR[endPathNode];
+		it1PreRoff = it1.data.preLToPreR[endPathNode];
 		rFlast = -1;
 		lFlast = -1;
-		endPathNode_in_preR = it1.preLToPreR[endPathNode];
-		startPathNode_in_preR = startPathNode == -1 ? std::numeric_limits<int>::max() : it1.preLToPreR[startPathNode];
-		parent_of_endPathNode = it1.parents[endPathNode];
-		parent_of_endPathNode_in_preR = parent_of_endPathNode == -1 ? std::numeric_limits<int>::max() : it1.preLToPreR[parent_of_endPathNode];
+		endPathNode_in_preR = it1.data.preLToPreR[endPathNode];
+		startPathNode_in_preR = startPathNode == -1 ? std::numeric_limits<int>::max() : it1.data.preLToPreR[startPathNode];
+		parent_of_endPathNode = it1.data.parents[endPathNode];
+		parent_of_endPathNode_in_preR = parent_of_endPathNode == -1 ? std::numeric_limits<int>::max() : it1.data.preLToPreR[parent_of_endPathNode];
 		leftPart = startPathNode - endPathNode > 1;
 		rightPart = startPathNode >= 0 && startPathNode_in_preR - endPathNode_in_preR > 1;
 
@@ -628,7 +628,7 @@ unsigned long spfA(
 			if(!rightPart) {
 				rFlast = endPathNode_in_preR;
 			}
-			rGlast = it2.preLToPreR[currentSubtreePreL2];
+			rGlast = it2.data.preLToPreR[currentSubtreePreL2];
 			rGfirst = (rGlast + subtreeSize2) - 1;
 			lFlast = rightPart ? endPathNode + 1 : endPathNode;
 			fn[fn.size() - 1] = -1;
@@ -640,16 +640,16 @@ unsigned long spfA(
 			tmpForestCost1 = currentForestCost1;
 
 			for(int rG = rGfirst; rG >= rGlast; --rG) {
-				lGfirst = it2.preRToPreL[rG];
-				rG_in_preL = it2.preRToPreL[rG];
-				rGminus1_in_preL = rG <= it2.preLToPreR[currentSubtreePreL2] ? std::numeric_limits<int>::max() : it2.preRToPreL[rG - 1];
-				parent_of_rG_in_preL = it2.parents[rG_in_preL];
+				lGfirst = it2.data.preRToPreL[rG];
+				rG_in_preL = it2.data.preRToPreL[rG];
+				rGminus1_in_preL = rG <= it2.data.preLToPreR[currentSubtreePreL2] ? std::numeric_limits<int>::max() : it2.data.preRToPreL[rG - 1];
+				parent_of_rG_in_preL = it2.data.parents[rG_in_preL];
 				if(pathType == PathType::RIGHT) {
 					if(lGfirst == currentSubtreePreL2 || rGminus1_in_preL != parent_of_rG_in_preL) {
 						lGlast = lGfirst;
 					}
 					else {
-						lGlast = it2.parents[lGfirst] + 1;
+						lGlast = it2.data.parents[lGfirst] + 1;
 					}
 				}
 				else {
@@ -668,11 +668,11 @@ unsigned long spfA(
 					lFNode = it1.preLToNode[lF];
 					currentForestSize1++;
 						currentForestCost1 += deleteCost(*lFNode);
-						currentForestSize2 = it2.sizes[lGfirst];
+						currentForestSize2 = it2.data.sizes[lGfirst];
 						currentForestCost2 = subtreeInsertCost(it2, lGfirst);
-					lF_in_preR = it1.preLToPreR[lF];
+					lF_in_preR = it1.data.preLToPreR[lF];
 					fForestIsTree = lF_in_preR == rF;
-					lFSubtreeSize = it1.sizes[lF];
+					lFSubtreeSize = it1.data.sizes[lF];
 					lFIsConsecutiveNodeOfCurrentPathNode = startPathNode - lF == 1;
 					lFIsLeftSiblingOfCurrentPathNode = lF + lFSubtreeSize == startPathNode;
 					sp1spointer = s[static_cast<std::size_t>((lF + 1) - it1PreLoff)];
@@ -755,13 +755,13 @@ unsigned long spfA(
 							if(sp3 < minCost) {
 								switch(sp3source) {
 								case 1:
-									sp3 += sp3spointer[static_cast<std::size_t>(fn[static_cast<std::size_t>((lG + it2.sizes[lG]) - 1)] - it2PreLoff)];
+									sp3 += sp3spointer[static_cast<std::size_t>(fn[static_cast<std::size_t>((lG + it2.data.sizes[lG]) - 1)] - it2PreLoff)];
 									break;
 								case 2:
 										sp3 += currentForestCost2 - subtreeInsertCost(it2, lG);
 									break;
 								default:
-									sp3 += t[static_cast<std::size_t>(fn[static_cast<std::size_t>((lG + it2.sizes[lG]) - 1)] - it2PreLoff)][static_cast<std::size_t>(rG - it2PreRoff)];
+									sp3 += t[static_cast<std::size_t>(fn[static_cast<std::size_t>((lG + it2.data.sizes[lG]) - 1)] - it2PreLoff)][static_cast<std::size_t>(rG - it2PreRoff)];
 									break;
 								}
 								if(sp3 < minCost) {
@@ -795,16 +795,16 @@ unsigned long spfA(
 		if(pathType == PathType::LEFT || (pathType == PathType::INNER && rightPart) || (pathType == PathType::INNER && !leftPart && !rightPart)) {
 			if(startPathNode == -1) {
 				lFfirst = endPathNode;
-				rFfirst = it1.preLToPreR[endPathNode];
+				rFfirst = it1.data.preLToPreR[endPathNode];
 			}
 			else {
-				rFfirst = it1.preLToPreR[startPathNode] - 1;
+				rFfirst = it1.data.preLToPreR[startPathNode] - 1;
 				lFfirst = endPathNode + 1;
 			}
 			lFlast = endPathNode;
 			lGlast = currentSubtreePreL2;
 			lGfirst = (lGlast + subtreeSize2) - 1;
-			rFlast = it1.preLToPreR[endPathNode];
+			rFlast = it1.data.preLToPreR[endPathNode];
 			fn[fn.size() - 1] = -1;
 			for(int i = currentSubtreePreL2; i < currentSubtreePreL2 + subtreeSize2; ++i) {
 				fn[static_cast<std::size_t>(i)] = -1;
@@ -814,41 +814,41 @@ unsigned long spfA(
 			tmpForestCost1 = currentForestCost1;
 
 			for(int lG = lGfirst; lG >= lGlast; --lG) {
-				rGfirst = it2.preLToPreR[lG];
-				updateFnArray(it2.preRToLn[rGfirst], rGfirst, it2.preLToPreR[currentSubtreePreL2], fn);
+				rGfirst = it2.data.preLToPreR[lG];
+				updateFnArray(it2.preRToLn[rGfirst], rGfirst, it2.data.preLToPreR[currentSubtreePreL2], fn);
 				updateFtArray(it2.preRToLn[rGfirst], rGfirst, fn, ft);
 				int lF = lFfirst;
-				lGminus1_in_preR = lG <= currentSubtreePreL2 ? std::numeric_limits<int>::max() : it2.preLToPreR[lG - 1];
-				parent_of_lG = it2.parents[lG];
-				parent_of_lG_in_preR = parent_of_lG == -1 ? -1 : it2.preLToPreR[parent_of_lG];
+				lGminus1_in_preR = lG <= currentSubtreePreL2 ? std::numeric_limits<int>::max() : it2.data.preLToPreR[lG - 1];
+				parent_of_lG = it2.data.parents[lG];
+				parent_of_lG_in_preR = parent_of_lG == -1 ? -1 : it2.data.preLToPreR[parent_of_lG];
 				currentForestSize1 = tmpForestSize1;
 				currentForestCost1 = tmpForestCost1;
 				if(pathType == PathType::LEFT) {
 					if(lG == currentSubtreePreL2) {
 						rGlast = rGfirst;
 					}
-					else if(it2.children[parent_of_lG][0] != lG) {
+					else if(it2.data.children[parent_of_lG][0] != lG) {
 						rGlast = rGfirst;
 					}
 					else {
-						rGlast = it2.preLToPreR[parent_of_lG] + 1;
+						rGlast = it2.data.preLToPreR[parent_of_lG] + 1;
 					}
 				}
 				else {
-					rGlast = rGfirst == it2.preLToPreR[currentSubtreePreL2] ? rGfirst : it2.preLToPreR[currentSubtreePreL2];
+					rGlast = rGfirst == it2.data.preLToPreR[currentSubtreePreL2] ? rGfirst : it2.data.preLToPreR[currentSubtreePreL2];
 				}
 
 				for(int rF = rFfirst; rF >= rFlast; --rF) {
 					if(rF == rFlast) {
 						lF = lFlast;
 					}
-					rF_in_preL = it1.preRToPreL[rF];
+					rF_in_preL = it1.data.preRToPreL[rF];
 					CCTNode<NodeData>* rFNode = it1.preLToNode[rF_in_preL];
 					currentForestSize1++;
 						currentForestCost1 += deleteCost(*rFNode);
-						currentForestSize2 = it2.sizes[lG];
+						currentForestSize2 = it2.data.sizes[lG];
 						currentForestCost2 = subtreeInsertCost(it2, lG);
-					rFSubtreeSize = it1.sizes[rF_in_preL];
+					rFSubtreeSize = it1.data.sizes[rF_in_preL];
 					if(startPathNode > 0) {
 						rFIsConsecutiveNodeOfCurrentPathNode = startPathNode_in_preR - rF == 1;
 						rFIsRightSiblingOfCurrentPathNode = rF + rFSubtreeSize == startPathNode_in_preR;
@@ -895,7 +895,7 @@ unsigned long spfA(
 						sp2 = q[static_cast<std::size_t>(rF)];
 					}
 						int rG = rGfirst;
-						rGfirst_in_preL = it2.preRToPreL[rGfirst];
+						rGfirst_in_preL = it2.data.preRToPreL[rGfirst];
 						currentForestSize2++;
 						choice = SpfAChoice::DELETE_NODE;
 						switch(sp1source) {
@@ -923,7 +923,7 @@ unsigned long spfA(
 						swritepointer[static_cast<std::size_t>(rG - it2PreRoff)] = minCost;						rG = ft[static_cast<std::size_t>(rG)];
 
 						while(rG >= rGlast) {
-							rG_in_preL = it2.preRToPreL[rG];
+							rG_in_preL = it2.data.preRToPreL[rG];
 							currentForestSize2++;
 								currentForestCost2 += insertCost(*it2.preLToNode[rG_in_preL]);
 								choice = SpfAChoice::DELETE_NODE;
@@ -942,13 +942,13 @@ unsigned long spfA(
 							if(sp3 < minCost) {
 								switch(sp3source) {
 								case 1:
-									sp3 += sp3spointer[static_cast<std::size_t>(fn[static_cast<std::size_t>((rG + it2.sizes[rG_in_preL]) - 1)] - it2PreRoff)];
+									sp3 += sp3spointer[static_cast<std::size_t>(fn[static_cast<std::size_t>((rG + it2.data.sizes[rG_in_preL]) - 1)] - it2PreRoff)];
 									break;
 								case 2:
 										sp3 += currentForestCost2 - subtreeInsertCost(it2, rG_in_preL);
 									break;
 								default:
-									sp3 += sp3tpointer[static_cast<std::size_t>(fn[static_cast<std::size_t>((rG + it2.sizes[rG_in_preL]) - 1)] - it2PreRoff)];
+									sp3 += sp3tpointer[static_cast<std::size_t>(fn[static_cast<std::size_t>((rG + it2.data.sizes[rG_in_preL]) - 1)] - it2PreRoff)];
 									break;
 								}
 								if(sp3 < minCost) {
@@ -977,7 +977,7 @@ unsigned long spfA(
 			}
 
 		startPathNode = endPathNode;
-		endPathNode = it1.parents[endPathNode];
+		endPathNode = it1.data.parents[endPathNode];
 	}
 	return minCost;
 }

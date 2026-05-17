@@ -19,9 +19,7 @@
 #include <boost/serialization/export.hpp>
 
 #include "utils.hpp"
-#include "apted/dpTableStorage.hpp"
-
-enum class StrategyType;
+#include "apted/tedEnums.hpp"
 
 #define AUXILIARY_ROOT_NAME ".ROOT"
 

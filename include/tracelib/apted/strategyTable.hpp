@@ -6,7 +6,7 @@
 #include <stdexcept>
 #include <vector>
 
-#include <tracelib/apted/common.hpp>
+#include <tracelib/apted/tedEnums.hpp>
 
 namespace aptedDetail {
 

@@ -47,7 +47,7 @@ private:
 
 template <class NodeData>
 CCTNode<NodeData>& getNodeByPostOrder(const TreeIndexer<NodeData>& indexer, int postOrderId) {
-	return *indexer.preLToNode.at(indexer.postLToPreL.at(postOrderId));
+	return *indexer.preLToNode.at(indexer.data.postLToPreL.at(postOrderId));
 }
 
 template <class NodeData>
@@ -258,8 +258,8 @@ TreeEditDistance<NodeData> reconstructTreeEditDistanceFromKnownDistances(
 	TreeIndexer<NodeData>& leftIndexer = indexerCache.forSubtree(leftRoot, costModel);
 	TreeIndexer<NodeData>& rightIndexer = indexerCache.forSubtree(rightRoot, costModel);
 	result.editOperations.reserve(
-		static_cast<std::size_t>(leftIndexer.sizes[leftIndexer.preLByNode.at(&leftRoot)]) +
-		static_cast<std::size_t>(rightIndexer.sizes[rightIndexer.preLByNode.at(&rightRoot)])
+		static_cast<std::size_t>(leftIndexer.data.sizes[leftIndexer.preLByNode.at(&leftRoot)]) +
+		static_cast<std::size_t>(rightIndexer.data.sizes[rightIndexer.preLByNode.at(&rightRoot)])
 	);
 	appendTreeEditScriptFromKnownDistances(
 		leftRoot,
@@ -319,8 +319,19 @@ private:
 			0
 		);
 		indexerCache.clear();
-		StrategyComputation<NodeData, CostModel> strategyComputation(leftTree, rightTree, costModel, strategyType_);
-		strategyTable = strategyComputation.getOptimalStrategy();
+		{
+			TreeIndexer<NodeData> leftRootIndexer(*leftTree.getActualRootNode(), costModel);
+			TreeIndexer<NodeData> rightRootIndexer(*rightTree.getActualRootNode(), costModel);
+			switch(strategyType_) {
+				case StrategyType::RTED:
+					strategyTable = computeRtedStrategy(leftRootIndexer.data, rightRootIndexer.data);
+					break;
+				case StrategyType::APTED:
+				default:
+					strategyTable = computeOptStrategyAllPaths(leftRootIndexer.data, rightRootIndexer.data);
+					break;
+			}
+		}
 
 		computeAllPaths(*leftTree.getRootNode(), *rightTree.getRootNode());
 		return distanceTable.readOriented(*leftTree.getRootNode(), *rightTree.getRootNode());
@@ -337,7 +348,7 @@ private:
 
 		const int leftRootPreL = leftIndexer.preLByNode.at(&leftRoot);
 		const int rightRootPreL = rightIndexer.preLByNode.at(&rightRoot);
-		if(leftIndexer.sizes[leftRootPreL] == 1 || rightIndexer.sizes[rightRootPreL] == 1) {
+		if(leftIndexer.data.sizes[leftRootPreL] == 1 || rightIndexer.data.sizes[rightRootPreL] == 1) {
 			return singlePath::spf1(
 				leftIndexer,
 				leftRootPreL,
@@ -360,13 +371,13 @@ private:
 				  encodedPathId,
 				  pathIdOffset,
 				  leftRootPreL,
-				  leftIndexer.sizes[leftRootPreL]
+				  leftIndexer.data.sizes[leftRootPreL]
 			  )
 			: decodeAptedPathDescriptor(
 				  encodedPathId,
 				  pathIdOffset,
 				  rightRootPreL,
-				  rightIndexer.sizes[rightRootPreL]
+				  rightIndexer.data.sizes[rightRootPreL]
 			  );
 
 		if(descriptor.side == Side::IN_F) {
