@@ -56,7 +56,7 @@ PerfFoldedEvent *PerfFoldedParser::getNextEvent() {
 
     // Parse the line
     size_t pos;
-    if ( (pos = currentLine.find(' ')) == std::string::npos ) {
+    if ( (pos = currentLine.rfind(' ')) == std::string::npos ) {
         std::cerr << "[E]: Unexpected format of trace file!" << std::endl;
         exit(1);
     }

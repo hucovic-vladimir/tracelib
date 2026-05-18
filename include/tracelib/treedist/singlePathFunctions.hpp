@@ -14,13 +14,11 @@
 
 namespace tedDetail::singlePath {
 
-using FlatWorkspaceMatrix = FlatMatrix<unsigned long>;
-
 struct SinglePathScratch {
 	std::vector<int> keyRoots{};
-	FlatWorkspaceMatrix forestdist{};
-	FlatWorkspaceMatrix s{};
-	FlatWorkspaceMatrix t{};
+	FlatMatrix<unsigned long> forestdist{};
+	FlatMatrix<unsigned long> s{};
+	FlatMatrix<unsigned long> t{};
 	std::vector<unsigned long> q{};
 	std::vector<int> fn{};
 	std::vector<int> ft{};
@@ -191,7 +189,7 @@ void treeEditDistLeft(
 	const TreeIndexer<NodeData>& rightIndexer,
 	int leftSubtree,
 	int rightSubtree,
-	FlatWorkspaceMatrix& forestdist,
+	FlatMatrix<unsigned long>& forestdist,
 	DPTable<NodeData>& delta,
 	const CostModel& costModel,
 	bool treesSwapped = false
@@ -268,7 +266,7 @@ void treeEditDistRight(
 	const TreeIndexer<NodeData>& rightIndexer,
 	int leftSubtree,
 	int rightSubtree,
-	FlatWorkspaceMatrix& forestdist,
+	FlatMatrix<unsigned long>& forestdist,
 	DPTable<NodeData>& delta,
 	const CostModel& costModel,
 	bool treesSwapped = false
@@ -364,7 +362,7 @@ unsigned long spfL(
 		0
 	);
 
-	FlatWorkspaceMatrix& forestdist = scratch.forestdist;
+	FlatMatrix<unsigned long>& forestdist = scratch.forestdist;
 	for(int keyRootIndex = firstKeyRoot - 1; keyRootIndex >= 0; --keyRootIndex) {
 		treeEditDistLeft(
 			leftIndexer,
@@ -419,7 +417,7 @@ unsigned long spfR(
 		0
 	);
 
-	FlatWorkspaceMatrix& forestdist = scratch.forestdist;
+	FlatMatrix<unsigned long>& forestdist = scratch.forestdist;
 	for(int keyRootIndex = firstKeyRoot - 1; keyRootIndex >= 0; --keyRootIndex) {
 		treeEditDistRight(
 			leftIndexer,
@@ -548,8 +546,8 @@ unsigned long spfA(
 		static_cast<std::size_t>(subtreeSize2),
 		static_cast<std::size_t>(std::max(it1.getSize(), it2.getSize()))
 	);
-	FlatWorkspaceMatrix& t = scratch.t;
-	FlatWorkspaceMatrix& s = scratch.s;
+	FlatMatrix<unsigned long>& t = scratch.t;
+	FlatMatrix<unsigned long>& s = scratch.s;
 	std::vector<unsigned long>& q = scratch.q;
 	std::vector<int>& fn = scratch.fn;
 	std::vector<int>& ft = scratch.ft;

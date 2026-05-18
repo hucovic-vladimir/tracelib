@@ -10,7 +10,7 @@
 
 namespace tedDetail {
 
-// Encoded strategy table for full APTED all-path strategy.
+// Encoded strategy table for full TED strategy.
 // - Sign encodes LEFT path (< 0 means LEFT, > 0 means RIGHT/INNER)
 // - Magnitude encodes selected path leaf preL id + 1
 // - Values in [1, pathIdOffset] belong to F (left tree)
