@@ -11,249 +11,8 @@
 #include <tracelib/treedist/boundaryPathIndexer.hpp>
 #include <tracelib/treedist/strategyComputation.hpp>
 #include <tracelib/treedist/flatMatrix.hpp>
-#include <tracelib/treedist/singlePathFunctions.hpp>
 
 namespace tedDetail {
-
-template <class NodeData, class CostModel>
-void appendTreeEditScriptFromKnownDistances(
-	CCTNode<NodeData>& leftRoot,
-	CCTNode<NodeData>& rightRoot,
-	const DPTable<NodeData>& delta,
-	TreeIndexer<NodeData>& leftIndexer,
-	TreeIndexer<NodeData>& rightIndexer,
-	const CostModel& costModel,
-	std::vector<EditOperation<NodeData>>& operations
-) ;
-
-template <class NodeData>
-CCTNode<NodeData>& getNodeByPostOrder(const TreeIndexer<NodeData>& indexer, int postOrderId) {
-	return *indexer.preLToNode.at(indexer.data.postLToPreL.at(postOrderId));
-}
-
-template <class NodeData>
-unsigned long getSubtreeDeleteCost(const TreeIndexer<NodeData>& indexer, CCTNode<NodeData>& root) {
-	return indexer.preLToSumDelCost.at(indexer.preLByNode.at(&root));
-}
-
-template <class NodeData>
-unsigned long getSubtreeInsertCost(const TreeIndexer<NodeData>& indexer, CCTNode<NodeData>& root) {
-	return indexer.preLToSumInsCost.at(indexer.preLByNode.at(&root));
-}
-
-template <class NodeData, class CostModel>
-unsigned long getKnownMappedTreeDistanceFromDelta(
-	CCTNode<NodeData>& leftRoot,
-	CCTNode<NodeData>& rightRoot,
-	const DPTable<NodeData>& delta,
-	const CostModel& costModel
-) {
-	// During GTED, delta stores the forest distance below the two subtree roots.
-	return delta.readOriented(leftRoot, rightRoot) + costMatch(costModel, leftRoot, rightRoot);
-}
-
-template <class NodeData, class CostModel>
-FlatMatrix<unsigned long> computeKnownForestDistanceMatrix(
-	CCTNode<NodeData>& leftRoot,
-	CCTNode<NodeData>& rightRoot,
-	const DPTable<NodeData>& delta,
-	const TreeIndexer<NodeData>& leftIndexer,
-	const TreeIndexer<NodeData>& rightIndexer,
-	const CostModel& costModel
-) {
-	const int leftBasePostL = leftIndexer.postLToLld[static_cast<int>(leftRoot.postOrderId)];
-	const int rightBasePostL = rightIndexer.postLToLld[static_cast<int>(rightRoot.postOrderId)];
-	const std::size_t rowLimit = static_cast<std::size_t>(leftRoot.postOrderId) + 1U - static_cast<std::size_t>(leftBasePostL);
-	const std::size_t colLimit = static_cast<std::size_t>(rightRoot.postOrderId) + 1U - static_cast<std::size_t>(rightBasePostL);
-	FlatMatrix<unsigned long> forestdist(rowLimit + 1U, colLimit + 1U);
-
-	forestdist.at(0, 0) = 0UL;
-	for(std::size_t row = 1; row <= rowLimit; ++row) {
-		CCTNode<NodeData>& leftNode = getNodeByPostOrder(leftIndexer, leftBasePostL + static_cast<int>(row) - 1);
-		forestdist.at(row, 0) = forestdist.at(row - 1, 0) + costDelete(costModel, leftNode);
-	}
-	for(std::size_t col = 1; col <= colLimit; ++col) {
-		CCTNode<NodeData>& rightNode = getNodeByPostOrder(rightIndexer, rightBasePostL + static_cast<int>(col) - 1);
-		forestdist.at(0, col) = forestdist.at(0, col - 1) + costInsert(costModel, rightNode);
-	}
-
-	for(std::size_t row = 1; row <= rowLimit; ++row) {
-		CCTNode<NodeData>& leftNode = getNodeByPostOrder(leftIndexer, leftBasePostL + static_cast<int>(row) - 1);
-		for(std::size_t col = 1; col <= colLimit; ++col) {
-			CCTNode<NodeData>& rightNode = getNodeByPostOrder(rightIndexer, rightBasePostL + static_cast<int>(col) - 1);
-			const unsigned long deleteCandidate = forestdist.at(row - 1, col) + costDelete(costModel, leftNode);
-			const unsigned long insertCandidate = forestdist.at(row, col - 1) + costInsert(costModel, rightNode);
-				unsigned long pairCandidate = 0UL;
-
-				const int leftPostOrderId = static_cast<int>(leftNode.postOrderId);
-				const int rightPostOrderId = static_cast<int>(rightNode.postOrderId);
-				const int leftLld = leftIndexer.postLToLld[leftPostOrderId];
-				const int rightLld = rightIndexer.postLToLld[rightPostOrderId];
-				if(leftLld == leftBasePostL && rightLld == rightBasePostL) {
-					pairCandidate = forestdist.at(row - 1, col - 1) + costMatch(costModel, leftNode, rightNode);
-				} else {
-					const std::size_t leftLldRow = static_cast<std::size_t>(leftLld - leftBasePostL);
-					const std::size_t rightLldCol = static_cast<std::size_t>(rightLld - rightBasePostL);
-					pairCandidate = forestdist.at(leftLldRow, rightLldCol) + getKnownMappedTreeDistanceFromDelta(
-						leftNode,
-						rightNode,
-						delta,
-						costModel
-					);
-				}
-
-			switch(chooseForestDecision(deleteCandidate, insertCandidate, pairCandidate)) {
-				case ForestDecision::DELETE_LEFT_ROOT:
-					forestdist.at(row, col) = deleteCandidate;
-					break;
-				case ForestDecision::INSERT_LEFT_ROOT:
-					forestdist.at(row, col) = insertCandidate;
-					break;
-				case ForestDecision::MATCH_WHOLE_TREE:
-					forestdist.at(row, col) = pairCandidate;
-					break;
-				case ForestDecision::TERMINAL:
-					break;
-			}
-		}
-	}
-
-	return forestdist;
-}
-
-template <class NodeData, class CostModel>
-void appendMappedTreeEditScriptFromKnownDistances(
-	CCTNode<NodeData>& leftRoot,
-	CCTNode<NodeData>& rightRoot,
-	const DPTable<NodeData>& delta,
-	TreeIndexer<NodeData>& leftIndexer,
-	TreeIndexer<NodeData>& rightIndexer,
-	const CostModel& costModel,
-	std::vector<EditOperation<NodeData>>& operations
-) {
-	const int leftBasePostL = leftIndexer.postLToLld[static_cast<int>(leftRoot.postOrderId)];
-	const int rightBasePostL = rightIndexer.postLToLld[static_cast<int>(rightRoot.postOrderId)];
-	const auto forestdist = computeKnownForestDistanceMatrix(
-		leftRoot,
-		rightRoot,
-		delta,
-		leftIndexer,
-		rightIndexer,
-		costModel
-	);
-
-	const auto backtrack = [&](auto&& self, std::size_t row, std::size_t col) -> void {
-		if(row == 0 && col == 0) {
-			return;
-		}
-
-		if(row > 0) {
-			CCTNode<NodeData>& leftNode = getNodeByPostOrder(leftIndexer, leftBasePostL + static_cast<int>(row) - 1);
-			const unsigned long deleteCandidate = forestdist.at(row - 1, col) + costDelete(costModel, leftNode);
-			if(deleteCandidate == forestdist.at(row, col)) {
-				self(self, row - 1, col);
-				operations.emplace_back(EditOperation<NodeData>::REMOVE, &leftNode);
-				return;
-			}
-		}
-
-		if(col > 0) {
-			CCTNode<NodeData>& rightNode = getNodeByPostOrder(rightIndexer, rightBasePostL + static_cast<int>(col) - 1);
-			const unsigned long insertCandidate = forestdist.at(row, col - 1) + costInsert(costModel, rightNode);
-			if(insertCandidate == forestdist.at(row, col)) {
-				self(self, row, col - 1);
-				operations.emplace_back(EditOperation<NodeData>::INSERT, nullptr, &rightNode);
-				return;
-			}
-		}
-
-		if(row == 0 || col == 0) {
-			throw std::logic_error("Failed to backtrack forest distance matrix.");
-		}
-
-		CCTNode<NodeData>& leftNode = getNodeByPostOrder(leftIndexer, leftBasePostL + static_cast<int>(row) - 1);
-		CCTNode<NodeData>& rightNode = getNodeByPostOrder(rightIndexer, rightBasePostL + static_cast<int>(col) - 1);
-		const std::size_t leftLldRow =
-			static_cast<std::size_t>(leftIndexer.postLToLld[static_cast<int>(leftNode.postOrderId)] - leftBasePostL);
-		const std::size_t rightLldCol =
-			static_cast<std::size_t>(rightIndexer.postLToLld[static_cast<int>(rightNode.postOrderId)] - rightBasePostL);
-
-		if(leftLldRow == 0 && rightLldCol == 0) {
-			self(self, row - 1, col - 1);
-			const auto rootOpType =
-				sameNodeLabel(leftNode, rightNode) ? EditOperation<NodeData>::MATCH : EditOperation<NodeData>::UPDATE;
-			operations.emplace_back(rootOpType, &leftNode, &rightNode);
-			return;
-		}
-
-		self(self, leftLldRow, rightLldCol);
-		appendTreeEditScriptFromKnownDistances(
-			leftNode,
-			rightNode,
-			delta,
-			leftIndexer,
-			rightIndexer,
-			costModel,
-			operations
-		);
-	};
-
-	backtrack(
-		backtrack,
-		static_cast<std::size_t>(leftRoot.postOrderId) + 1U - static_cast<std::size_t>(leftBasePostL),
-		static_cast<std::size_t>(rightRoot.postOrderId) + 1U - static_cast<std::size_t>(rightBasePostL)
-	);
-}
-
-template <class NodeData, class CostModel>
-void appendTreeEditScriptFromKnownDistances(
-	CCTNode<NodeData>& leftRoot,
-	CCTNode<NodeData>& rightRoot,
-	const DPTable<NodeData>& delta,
-	TreeIndexer<NodeData>& leftIndexer,
-	TreeIndexer<NodeData>& rightIndexer,
-	const CostModel& costModel,
-	std::vector<EditOperation<NodeData>>& operations
-) {
-	appendMappedTreeEditScriptFromKnownDistances(
-		leftRoot,
-		rightRoot,
-		delta,
-		leftIndexer,
-		rightIndexer,
-		costModel,
-		operations
-	);
-}
-
-template <class NodeData, class CostModel>
-TreeEditDistance<NodeData> reconstructTreeEditDistanceFromKnownDistances(
-	CCTNode<NodeData>& leftRoot,
-	CCTNode<NodeData>& rightRoot,
-	const DPTable<NodeData>& delta,
-	const CostModel& costModel
-) {
-	TreeEditDistance<NodeData> result{};
-	result.distance = delta.readOriented(leftRoot, rightRoot);
-	TreeIndexerCache<NodeData> indexerCache{};
-	TreeIndexer<NodeData>& leftIndexer = indexerCache.forSubtree(leftRoot, costModel);
-	TreeIndexer<NodeData>& rightIndexer = indexerCache.forSubtree(rightRoot, costModel);
-	result.editOperations.reserve(
-		static_cast<std::size_t>(leftIndexer.data.sizes[leftIndexer.preLByNode.at(&leftRoot)]) +
-		static_cast<std::size_t>(rightIndexer.data.sizes[rightIndexer.preLByNode.at(&rightRoot)])
-	);
-	appendTreeEditScriptFromKnownDistances(
-		leftRoot,
-		rightRoot,
-		delta,
-		leftIndexer,
-		rightIndexer,
-		costModel,
-		result.editOperations
-	);
-	sortOperationsByPostOrder(result.editOperations);
-	return result;
-}
 
 template<class NodeData, class CostModel = UnitCostModel>
 class TED {
@@ -281,15 +40,312 @@ public:
 			return TreeEditDistance<NodeData>{};
 		}
 		computeDistanceTable();
-		return reconstructTreeEditDistanceFromKnownDistances(
-			*leftTree.getRootNode(),
-			*rightTree.getRootNode(),
-			distanceTable,
-			costModel
+
+		TreeEditDistance<NodeData> result{};
+		CCTNode<NodeData>& leftRoot = *leftTree.getRootNode();
+		CCTNode<NodeData>& rightRoot = *rightTree.getRootNode();
+		result.distance = distanceTable.readOriented(leftRoot, rightRoot);
+		TreeIndexer<NodeData>& leftIndexer = indexerCache.forSubtree(leftRoot, costModel);
+		TreeIndexer<NodeData>& rightIndexer = indexerCache.forSubtree(rightRoot, costModel);
+		result.editOperations.reserve(
+			static_cast<std::size_t>(leftIndexer.data.sizes[leftIndexer.preLByNode.at(&leftRoot)]) +
+			static_cast<std::size_t>(rightIndexer.data.sizes[rightIndexer.preLByNode.at(&rightRoot)])
 		);
+		appendTreeEditScriptFromKnownDistances(
+			leftRoot,
+			rightRoot,
+			leftIndexer,
+			rightIndexer,
+			result.editOperations
+		);
+		sortOperationsByPostOrder(result.editOperations);
+		return result;
 	}
 
 private:
+	// --- Scratch workspace for single-path functions ---
+
+	struct SinglePathStorage {
+		std::vector<int> keyRoots{};
+		FlatMatrix<unsigned long> forestdist{};
+		FlatMatrix<unsigned long> pathDist{};
+		FlatMatrix<unsigned long> subtreePathDist{};
+		std::vector<unsigned long> parentForestCosts{};
+		std::vector<int> nextInForwardOrder{};
+		std::vector<int> nextInTraversal{};
+
+		void prepareForestDist(std::size_t leftSize, std::size_t rightSize) {
+			keyRoots.assign(rightSize, -1);
+			forestdist.reset(leftSize + 1, rightSize + 1);
+		}
+
+		void prepareInnerPath(std::size_t subtreeSize1, std::size_t subtreeSize2, std::size_t maxTreeSize) {
+			pathDist.reset(subtreeSize1 + 1, subtreeSize2 + 1);
+			subtreePathDist.reset(subtreeSize2 + 1, subtreeSize2 + 1);
+			parentForestCosts.assign(maxTreeSize + 1, 0);
+			if(nextInForwardOrder.size() < maxTreeSize + 2) {
+				nextInForwardOrder.resize(maxTreeSize + 2, -1);
+			}
+			if(nextInTraversal.size() < maxTreeSize + 2) {
+				nextInTraversal.resize(maxTreeSize + 2, -1);
+			}
+		}
+	};
+
+	// --- Edit script reconstruction ---
+
+	static CCTNode<NodeData>& getNodeByPostOrder(const TreeIndexer<NodeData>& indexer, int postOrderId) {
+		return *indexer.preLToNode.at(indexer.data.postLToPreL.at(postOrderId));
+	}
+
+	static unsigned long getSubtreeDeleteCost(const TreeIndexer<NodeData>& indexer, CCTNode<NodeData>& root) {
+		return indexer.preLToSumDelCost.at(indexer.preLByNode.at(&root));
+	}
+
+	static unsigned long getSubtreeInsertCost(const TreeIndexer<NodeData>& indexer, CCTNode<NodeData>& root) {
+		return indexer.preLToSumInsCost.at(indexer.preLByNode.at(&root));
+	}
+
+	unsigned long getKnownMappedTreeDistanceFromDelta(
+		CCTNode<NodeData>& leftRoot,
+		CCTNode<NodeData>& rightRoot
+	) {
+		return distanceTable.readOriented(leftRoot, rightRoot) + costMatch(costModel, leftRoot, rightRoot);
+	}
+
+	FlatMatrix<unsigned long> computeKnownForestDistanceMatrix(
+		CCTNode<NodeData>& leftRoot,
+		CCTNode<NodeData>& rightRoot,
+		const TreeIndexer<NodeData>& leftIndexer,
+		const TreeIndexer<NodeData>& rightIndexer
+	) {
+		const int leftBasePostL = leftIndexer.postLToLld[static_cast<int>(leftRoot.postOrderId)];
+		const int rightBasePostL = rightIndexer.postLToLld[static_cast<int>(rightRoot.postOrderId)];
+		const std::size_t rowLimit = static_cast<std::size_t>(leftRoot.postOrderId) + 1U - static_cast<std::size_t>(leftBasePostL);
+		const std::size_t colLimit = static_cast<std::size_t>(rightRoot.postOrderId) + 1U - static_cast<std::size_t>(rightBasePostL);
+		FlatMatrix<unsigned long> forestdist(rowLimit + 1U, colLimit + 1U);
+
+		forestdist.at(0, 0) = 0UL;
+		for(std::size_t row = 1; row <= rowLimit; ++row) {
+			CCTNode<NodeData>& leftNode = getNodeByPostOrder(leftIndexer, leftBasePostL + static_cast<int>(row) - 1);
+			forestdist.at(row, 0) = forestdist.at(row - 1, 0) + costDelete(costModel, leftNode);
+		}
+		for(std::size_t col = 1; col <= colLimit; ++col) {
+			CCTNode<NodeData>& rightNode = getNodeByPostOrder(rightIndexer, rightBasePostL + static_cast<int>(col) - 1);
+			forestdist.at(0, col) = forestdist.at(0, col - 1) + costInsert(costModel, rightNode);
+		}
+
+		for(std::size_t row = 1; row <= rowLimit; ++row) {
+			CCTNode<NodeData>& leftNode = getNodeByPostOrder(leftIndexer, leftBasePostL + static_cast<int>(row) - 1);
+			for(std::size_t col = 1; col <= colLimit; ++col) {
+				CCTNode<NodeData>& rightNode = getNodeByPostOrder(rightIndexer, rightBasePostL + static_cast<int>(col) - 1);
+				const unsigned long deleteCandidate = forestdist.at(row - 1, col) + costDelete(costModel, leftNode);
+				const unsigned long insertCandidate = forestdist.at(row, col - 1) + costInsert(costModel, rightNode);
+					unsigned long pairCandidate = 0UL;
+
+					const int leftPostOrderId = static_cast<int>(leftNode.postOrderId);
+					const int rightPostOrderId = static_cast<int>(rightNode.postOrderId);
+					const int leftLld = leftIndexer.postLToLld[leftPostOrderId];
+					const int rightLld = rightIndexer.postLToLld[rightPostOrderId];
+					if(leftLld == leftBasePostL && rightLld == rightBasePostL) {
+						pairCandidate = forestdist.at(row - 1, col - 1) + costMatch(costModel, leftNode, rightNode);
+					} else {
+						const std::size_t leftLldRow = static_cast<std::size_t>(leftLld - leftBasePostL);
+						const std::size_t rightLldCol = static_cast<std::size_t>(rightLld - rightBasePostL);
+						pairCandidate = forestdist.at(leftLldRow, rightLldCol) + getKnownMappedTreeDistanceFromDelta(
+							leftNode,
+							rightNode
+						);
+					}
+
+				switch(chooseForestDecision(deleteCandidate, insertCandidate, pairCandidate)) {
+					case ForestDecision::DELETE_LEFT_ROOT:
+						forestdist.at(row, col) = deleteCandidate;
+						break;
+					case ForestDecision::INSERT_LEFT_ROOT:
+						forestdist.at(row, col) = insertCandidate;
+						break;
+					case ForestDecision::MATCH_WHOLE_TREE:
+						forestdist.at(row, col) = pairCandidate;
+						break;
+					case ForestDecision::TERMINAL:
+						break;
+				}
+			}
+		}
+
+		return forestdist;
+	}
+
+	void appendMappedTreeEditScriptFromKnownDistances(
+		CCTNode<NodeData>& leftRoot,
+		CCTNode<NodeData>& rightRoot,
+		TreeIndexer<NodeData>& leftIndexer,
+		TreeIndexer<NodeData>& rightIndexer,
+		std::vector<EditOperation<NodeData>>& operations
+	) {
+		const int leftBasePostL = leftIndexer.postLToLld[static_cast<int>(leftRoot.postOrderId)];
+		const int rightBasePostL = rightIndexer.postLToLld[static_cast<int>(rightRoot.postOrderId)];
+		const auto forestdist = computeKnownForestDistanceMatrix(
+			leftRoot,
+			rightRoot,
+			leftIndexer,
+			rightIndexer
+		);
+
+		const auto backtrack = [&](auto&& self, std::size_t row, std::size_t col) -> void {
+			if(row == 0 && col == 0) {
+				return;
+			}
+
+			if(row > 0) {
+				CCTNode<NodeData>& leftNode = getNodeByPostOrder(leftIndexer, leftBasePostL + static_cast<int>(row) - 1);
+				const unsigned long deleteCandidate = forestdist.at(row - 1, col) + costDelete(costModel, leftNode);
+				if(deleteCandidate == forestdist.at(row, col)) {
+					self(self, row - 1, col);
+					operations.emplace_back(EditOperation<NodeData>::REMOVE, &leftNode);
+					return;
+				}
+			}
+
+			if(col > 0) {
+				CCTNode<NodeData>& rightNode = getNodeByPostOrder(rightIndexer, rightBasePostL + static_cast<int>(col) - 1);
+				const unsigned long insertCandidate = forestdist.at(row, col - 1) + costInsert(costModel, rightNode);
+				if(insertCandidate == forestdist.at(row, col)) {
+					self(self, row, col - 1);
+					operations.emplace_back(EditOperation<NodeData>::INSERT, nullptr, &rightNode);
+					return;
+				}
+			}
+
+			if(row == 0 || col == 0) {
+				throw std::logic_error("Failed to backtrack forest distance matrix.");
+			}
+
+			CCTNode<NodeData>& leftNode = getNodeByPostOrder(leftIndexer, leftBasePostL + static_cast<int>(row) - 1);
+			CCTNode<NodeData>& rightNode = getNodeByPostOrder(rightIndexer, rightBasePostL + static_cast<int>(col) - 1);
+			const std::size_t leftLldRow =
+				static_cast<std::size_t>(leftIndexer.postLToLld[static_cast<int>(leftNode.postOrderId)] - leftBasePostL);
+			const std::size_t rightLldCol =
+				static_cast<std::size_t>(rightIndexer.postLToLld[static_cast<int>(rightNode.postOrderId)] - rightBasePostL);
+
+			if(leftLldRow == 0 && rightLldCol == 0) {
+				self(self, row - 1, col - 1);
+				const auto rootOpType =
+					sameNodeLabel(leftNode, rightNode) ? EditOperation<NodeData>::MATCH : EditOperation<NodeData>::UPDATE;
+				operations.emplace_back(rootOpType, &leftNode, &rightNode);
+				return;
+			}
+
+			self(self, leftLldRow, rightLldCol);
+			appendTreeEditScriptFromKnownDistances(
+				leftNode,
+				rightNode,
+				leftIndexer,
+				rightIndexer,
+				operations
+			);
+		};
+
+		backtrack(
+			backtrack,
+			static_cast<std::size_t>(leftRoot.postOrderId) + 1U - static_cast<std::size_t>(leftBasePostL),
+			static_cast<std::size_t>(rightRoot.postOrderId) + 1U - static_cast<std::size_t>(rightBasePostL)
+		);
+	}
+
+	void appendTreeEditScriptFromKnownDistances(
+		CCTNode<NodeData>& leftRoot,
+		CCTNode<NodeData>& rightRoot,
+		TreeIndexer<NodeData>& leftIndexer,
+		TreeIndexer<NodeData>& rightIndexer,
+		std::vector<EditOperation<NodeData>>& operations
+	) {
+		appendMappedTreeEditScriptFromKnownDistances(
+			leftRoot,
+			rightRoot,
+			leftIndexer,
+			rightIndexer,
+			operations
+		);
+	}
+
+	// --- Single-path function declarations (definitions in tedSinglePathImpl.hpp) ---
+
+	unsigned long getBoundaryDeltaValue(
+		const TreeIndexer<NodeData>& leftIndexer, int leftPreL,
+		const TreeIndexer<NodeData>& rightIndexer, int rightPreL,
+		bool treesSwapped = false
+	);
+
+	unsigned long spf1(
+		const TreeIndexer<NodeData>& leftIndexer, int leftPreL,
+		const TreeIndexer<NodeData>& rightIndexer, int rightPreL
+	);
+
+	static int computeKeyRoots(
+		const TreeIndexer<NodeData>& indexer, int subtreeRootNode,
+		int pathID, std::vector<int>& keyRoots, int index
+	);
+
+	static int computeRevKeyRoots(
+		const TreeIndexer<NodeData>& indexer, int subtreeRootNode,
+		int pathID, std::vector<int>& revKeyRoots, int index
+	);
+
+	void treeEditDistLeft(
+		const TreeIndexer<NodeData>& leftIndexer,
+		const TreeIndexer<NodeData>& rightIndexer,
+		int leftSubtree, int rightSubtree,
+		FlatMatrix<unsigned long>& forestdist,
+		bool treesSwapped = false
+	);
+
+	void treeEditDistRight(
+		const TreeIndexer<NodeData>& leftIndexer,
+		const TreeIndexer<NodeData>& rightIndexer,
+		int leftSubtree, int rightSubtree,
+		FlatMatrix<unsigned long>& forestdist,
+		bool treesSwapped = false
+	);
+
+	unsigned long spfL(
+		TreeIndexer<NodeData>& leftIndexer,
+		TreeIndexer<NodeData>& rightIndexer,
+		bool treesSwapped = false
+	);
+
+	unsigned long spfR(
+		TreeIndexer<NodeData>& leftIndexer,
+		TreeIndexer<NodeData>& rightIndexer,
+		bool treesSwapped = false
+	);
+
+	static void updateForwardNextArray(int lnForNode, int node, int currentSubtreePreL, std::vector<int>& nextInForwardOrder);
+	static void updateTraversalNextArray(int lnForNode, int node, const std::vector<int>& nextInForwardOrder, std::vector<int>& nextInTraversal);
+
+	static std::vector<CCTNode<NodeData>*> getRelevantSubtreesForEncodedPath(
+		const TreeIndexer<NodeData>& indexer,
+		int subtreeRootPreL,
+		int pathLeafPreL
+	);
+
+	unsigned long spfA(
+		TreeIndexer<NodeData>& leftIndexer,
+		TreeIndexer<NodeData>& rightIndexer,
+		int pathLeafPreL, PathType pathType,
+		bool treesSwapped = false
+	);
+
+	unsigned long runDeltaSinglePath(
+		CCTNode<NodeData>& F, CCTNode<NodeData>& G,
+		PathType gammaType,
+		int explicitPathLeafPreL = -1,
+		bool treesSwapped = false
+	);
+
+	// --- Distance computation ---
+
 	unsigned long computeDistanceTable() {
 		leftTree.assignPostOrderIds();
 		rightTree.assignPostOrderIds();
@@ -305,11 +361,11 @@ private:
 			TreeIndexer<NodeData> rightRootIndexer(*rightTree.getActualRootNode(), costModel);
 			switch(strategyType_) {
 				case StrategyType::RTED:
-					strategyTable = computeRtedStrategy(leftRootIndexer.data, rightRootIndexer.data);
+					strategyTable = StrategyComputation::computeRtedStrategy(leftRootIndexer.data, rightRootIndexer.data);
 					break;
 				case StrategyType::APTED:
 				default:
-					strategyTable = computeOptStrategyAllPaths(leftRootIndexer.data, rightRootIndexer.data);
+					strategyTable = StrategyComputation::computeAptedStrategy(leftRootIndexer.data, rightRootIndexer.data);
 					break;
 			}
 		}
@@ -330,21 +386,17 @@ private:
 		const int leftRootPreL = leftIndexer.preLByNode.at(&leftRoot);
 		const int rightRootPreL = rightIndexer.preLByNode.at(&rightRoot);
 		if(leftIndexer.data.sizes[leftRootPreL] == 1 || rightIndexer.data.sizes[rightRootPreL] == 1) {
-			return singlePath::spf1(
+			return spf1(
 				leftIndexer,
 				leftRootPreL,
 				rightIndexer,
-				rightRootPreL,
-				distanceTable,
-				costModel
+				rightRootPreL
 			);
 		}
 
 		const EncodedStrategyTable& strategy = *strategyTable;
 		const int encodedPathId = strategy.at(leftRootPreL, rightRootPreL);
 
-		// The strategy table stores one encoded path id per subtree pair in the original
-		// input orientation (F x G).
 		const int pathIdOffset = strategy.leftSize();
 		const Side owningSide = decodePathSide(encodedPathId, pathIdOffset);
 		EncodedPathDescriptor descriptor = owningSide == Side::IN_F
@@ -362,45 +414,36 @@ private:
 			  );
 
 		if(descriptor.side == Side::IN_F) {
-			for(CCTNode<NodeData>* subtree : singlePath::getRelevantSubtreesForEncodedPath(leftIndexer, leftRootPreL, descriptor.leafPreL)) {
+			for(CCTNode<NodeData>* subtree : getRelevantSubtreesForEncodedPath(leftIndexer, leftRootPreL, descriptor.leafPreL)) {
 				if(subtree != nullptr) {
 					computeDistanceAllPaths(*subtree, rightRoot);
 				}
 			}
 
-			const unsigned long distance = singlePath::runDeltaSinglePath(
+			return runDeltaSinglePath(
 				leftRoot,
 				rightRoot,
 				descriptor.type,
-				distanceTable,
-				indexerCache,
-				costModel,
-				spfScratch,
 				descriptor.leafPreL
 			);
-			return distance;
 		}
 
-		for(CCTNode<NodeData>* subtree : singlePath::getRelevantSubtreesForEncodedPath(rightIndexer, rightRootPreL, descriptor.leafPreL)) {
+		for(CCTNode<NodeData>* subtree : getRelevantSubtreesForEncodedPath(rightIndexer, rightRootPreL, descriptor.leafPreL)) {
 			if(subtree != nullptr) {
 				computeDistanceAllPaths(leftRoot, *subtree);
 			}
 		}
 
-		const unsigned long distance = singlePath::runDeltaSinglePath(
+		return runDeltaSinglePath(
 			rightRoot,
 			leftRoot,
 			descriptor.type,
-			distanceTable,
-			indexerCache,
-			costModel,
-			spfScratch,
 			descriptor.leafPreL,
 			true
 		);
-
-		return distance;
 	}
+
+	// --- Data members ---
 
 	CCTree<NodeData>& leftTree;
 	CCTree<NodeData>& rightTree;
@@ -409,10 +452,13 @@ private:
 	DPTable<NodeData> distanceTable{};
 	std::optional<EncodedStrategyTable> strategyTable{};
 	TreeIndexerCache<NodeData> indexerCache{};
-	singlePath::SinglePathScratch spfScratch{};
+	SinglePathStorage spfStorage{};
 };
 
 } // namespace tedDetail
+
+// Single-path function method definitions (out-of-class, in separate impl header)
+#include <tracelib/treedist/tedSinglePathImpl.hpp>
 
 // --- CCTree method implementations: default ---
 

@@ -41,16 +41,16 @@ void printDecodedCell(
     int fPreL,
     int gPreL) {
   const int encodedPathId = strategy.at(fPreL, gPreL);
-  const Side side = tedDetail::decodePathSide(encodedPathId, strategy.leftSize);
+  const Side side = tedDetail::decodePathSide(encodedPathId, strategy.leftSize());
   const tedDetail::EncodedPathDescriptor descriptor = side == Side::IN_F
       ? tedDetail::decodePathDescriptor(
             encodedPathId,
-            strategy.leftSize,
+            strategy.leftSize(),
             fPreL,
             fIndexer.data.sizes.at(fPreL))
       : tedDetail::decodePathDescriptor(
             encodedPathId,
-            strategy.leftSize,
+            strategy.leftSize(),
             gPreL,
             gIndexer.data.sizes.at(gPreL));
 
@@ -64,8 +64,8 @@ void printDecodedCell(
 
 void printStrategy(
     const tedDetail::EncodedStrategyTable& strategy,
-    const tedDetail::BoundaryPathIndexer<NodeT>& fIndexer,
-    const tedDetail::BoundaryPathIndexer<NodeT>& gIndexer,
+    const tedDetail::TreeIndexer<NodeT>& fIndexer,
+    const tedDetail::TreeIndexer<NodeT>& gIndexer,
     TreeT& fTree,
     TreeT& gTree) {
   fTree.assignPostOrderIds();
@@ -102,8 +102,8 @@ void printStrategy(
   std::cout << "\n";
 
   std::cout << "Encoded strategy table:\n";
-  for(int fPreL = 0; fPreL < strategy.leftSize; ++fPreL) {
-    for(int gPreL = 0; gPreL < strategy.rightSize; ++gPreL) {
+  for(int fPreL = 0; fPreL < strategy.leftSize(); ++fPreL) {
+    for(int gPreL = 0; gPreL < strategy.rightSize(); ++gPreL) {
       std::cout << strategy.at(fPreL, gPreL) << " ";
     }
     std::cout << "\n";
@@ -126,7 +126,7 @@ void runCase(const std::string& caseName, const std::string& fInput, const std::
   assignFunctionNameIds(fTree, gTree);
   tedDetail::TreeIndexer<NodeT> fIndexer(*fTree.getActualRootNode(), unitCostModel);
   tedDetail::TreeIndexer<NodeT> gIndexer(*gTree.getActualRootNode(), unitCostModel);
-  tedDetail::EncodedStrategyTable strategy = tedDetail::computeOptStrategyAllPaths(fIndexer.data, gIndexer.data);
+  tedDetail::EncodedStrategyTable strategy = tedDetail::StrategyComputation::computeAptedStrategy(fIndexer.data, gIndexer.data);
 
   printStrategy(strategy, fIndexer, gIndexer, fTree, gTree);
 }

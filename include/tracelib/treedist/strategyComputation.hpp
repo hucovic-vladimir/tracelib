@@ -13,7 +13,33 @@
 
 namespace tedDetail {
 
-inline PathType classifyHeavyPathType(const TreeIndexData& indexer, int rootPreL) {
+class StrategyComputation {
+public:
+	static inline EncodedStrategyTable computeAptedStrategy(
+		const TreeIndexData& leftIndexer,
+		const TreeIndexData& rightIndexer
+	);
+
+	static inline EncodedStrategyTable computeRtedStrategy(
+		const TreeIndexData& leftIndexer,
+		const TreeIndexData& rightIndexer
+	);
+
+private:
+	static inline PathType classifyHeavyPathType(const TreeIndexData& indexer, int rootPreL);
+
+	static inline EncodedStrategyTable computeOptStrategyPostL(
+		const TreeIndexData& leftIndexer,
+		const TreeIndexData& rightIndexer
+	);
+
+	static inline EncodedStrategyTable computeOptStrategyPostR(
+		const TreeIndexData& leftIndexer,
+		const TreeIndexData& rightIndexer
+	);
+};
+
+inline PathType StrategyComputation::classifyHeavyPathType(const TreeIndexData& indexer, int rootPreL) {
 	int sizeV = indexer.sizes[rootPreL];
 	if(sizeV <= 1) {
 		return PathType::LEFT;
@@ -26,7 +52,7 @@ inline PathType classifyHeavyPathType(const TreeIndexData& indexer, int rootPreL
 	return PathType::INNER;
 }
 
-inline EncodedStrategyTable computeOptStrategyPostL(
+inline EncodedStrategyTable StrategyComputation::computeOptStrategyPostL(
 	const TreeIndexData& leftIndexer,
 	const TreeIndexData& rightIndexer
 ) {
@@ -217,7 +243,7 @@ inline EncodedStrategyTable computeOptStrategyPostL(
 	return strategy;
 }
 
-inline EncodedStrategyTable computeOptStrategyPostR(
+inline EncodedStrategyTable StrategyComputation::computeOptStrategyPostR(
 	const TreeIndexData& leftIndexer,
 	const TreeIndexData& rightIndexer
 ) {
@@ -400,7 +426,7 @@ inline EncodedStrategyTable computeOptStrategyPostR(
 	return strategy;
 }
 
-inline EncodedStrategyTable computeOptStrategyAllPaths(
+inline EncodedStrategyTable StrategyComputation::computeAptedStrategy(
 	const TreeIndexData& leftIndexer,
 	const TreeIndexData& rightIndexer
 ) {
@@ -410,7 +436,7 @@ inline EncodedStrategyTable computeOptStrategyAllPaths(
 	return computeOptStrategyPostR(leftIndexer, rightIndexer);
 }
 
-inline EncodedStrategyTable computeRtedStrategy(
+inline EncodedStrategyTable StrategyComputation::computeRtedStrategy(
 	const TreeIndexData& leftIndexer,
 	const TreeIndexData& rightIndexer
 ) {
