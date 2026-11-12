@@ -1,3 +1,7 @@
+// ONNX wrapper for DeBERTa natural language inference model
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
 #pragma once
 
 #include <cstddef>

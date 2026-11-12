@@ -1,3 +1,7 @@
+// ONNX wrapper for semantic textual similarity cross-encoder model
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
 #include "tracelib/treedist/modelWrappers/onnxStsCrossEncoder.hpp"
 
 #include "tracelib/treedist/modelWrappers/detail/onnxTextRuntime.hpp"

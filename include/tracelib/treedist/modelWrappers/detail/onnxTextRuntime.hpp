@@ -1,3 +1,7 @@
+// ONNX Runtime utilities for text model tokenization and inference
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
 #pragma once
 
 #include <onnxruntime_cxx_api.h>

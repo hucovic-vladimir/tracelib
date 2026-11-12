@@ -1,4 +1,8 @@
-#pragma once 
+// ONNX wrapper for text embedding models with configurable pooling
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
+#pragma once
 
 #include <cstddef>
 #include <memory>

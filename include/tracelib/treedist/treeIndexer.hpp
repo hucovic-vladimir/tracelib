@@ -1,5 +1,9 @@
-#ifndef TRACELIB_TREEDIST_BOUNDARY_PATH_INDEXER_HPP
-#define TRACELIB_TREEDIST_BOUNDARY_PATH_INDEXER_HPP
+// Tree indexing and boundary path computation for APTED tree edit distance
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
+#ifndef TRACELIB_TREEDIST_TREE_INDEXER_HPP
+#define TRACELIB_TREEDIST_TREE_INDEXER_HPP
 
 #include <cstddef>
 #include <unordered_map>
@@ -65,9 +69,9 @@ namespace tedDetail {
 					postRToRld.clear();
 					preLToLn.clear();
 					preRToLn.clear();
-					data.preLToKrSum.clear();
-					data.preLToRevKrSum.clear();
-					data.preLToDescSum.clear();
+					data.keyrootSums.clear();
+					data.reverseKeyrootSums.clear();
+					data.descendantSums.clear();
 					data.nodeTypeL.clear();
 					data.nodeTypeR.clear();
 					data.nodeTypeH.clear();
@@ -137,9 +141,9 @@ namespace tedDetail {
 				data.children.emplace_back();
 				preLToLld.push_back(preL);
 				preLToRld.push_back(preL);
-				data.preLToKrSum.push_back(0);
-				data.preLToRevKrSum.push_back(0);
-				data.preLToDescSum.push_back(0);
+				data.keyrootSums.push_back(0);
+				data.reverseKeyrootSums.push_back(0);
+				data.descendantSums.push_back(0);
 				data.nodeTypeL.push_back(false);
 				data.nodeTypeR.push_back(false);
 				data.nodeTypeH.push_back(false);
@@ -190,9 +194,9 @@ namespace tedDetail {
 
 				const unsigned long subtreeSizeAsUlong = static_cast<unsigned long>(subtreeSize);
 				const unsigned long currentDescSizes = descSizes + subtreeSizeAsUlong;
-				data.preLToDescSum[preL] = ((subtreeSizeAsUlong * (subtreeSizeAsUlong + 3UL)) / 2UL) - currentDescSizes;
-				data.preLToKrSum[preL] = krSizesSum + subtreeSizeAsUlong;
-				data.preLToRevKrSum[preL] = revKrSizesSum + subtreeSizeAsUlong;
+				data.descendantSums[preL] = ((subtreeSizeAsUlong * (subtreeSizeAsUlong + 3UL)) / 2UL) - currentDescSizes;
+				data.keyrootSums[preL] = krSizesSum + subtreeSizeAsUlong;
+				data.reverseKeyrootSums[preL] = revKrSizesSum + subtreeSizeAsUlong;
 
 				return IndexMetrics{
 					preL,
@@ -305,4 +309,4 @@ namespace tedDetail {
 
 } // namespace tedDetail
 
-#endif // TRACELIB_TREEDIST_BOUNDARY_PATH_INDEXER_HPP
+#endif // TRACELIB_TREEDIST_TREE_INDEXER_HPP

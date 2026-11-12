@@ -1,3 +1,7 @@
+// Unit cost model with uniform insert, delete, and update costs
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
 #pragma once
 
 #include <tracelib/treedist/common.hpp>

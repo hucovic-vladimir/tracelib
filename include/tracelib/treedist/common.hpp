@@ -1,3 +1,7 @@
+// Common type definitions and concepts for tree edit distance cost models
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
 #ifndef TRACELIB_TREEDIST_COMMON_HPP
 #define TRACELIB_TREEDIST_COMMON_HPP
 

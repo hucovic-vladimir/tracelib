@@ -1,3 +1,7 @@
+// ONNX wrapper for semantic textual similarity cross-encoder model
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
 #pragma once
 
 #include <cstddef>

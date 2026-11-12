@@ -1,3 +1,7 @@
+// Object pool for reusable row vectors in strategy computation
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
 #ifndef TRACELIB_TREEDIST_STRATEGY_ROW_POOL_HPP
 #define TRACELIB_TREEDIST_STRATEGY_ROW_POOL_HPP
 

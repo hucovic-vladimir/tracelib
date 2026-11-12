@@ -1,3 +1,7 @@
+// Semantic update cost computation using NLI model predictions
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
 #pragma once
 
 #include <tracelib/treedist/common.hpp>

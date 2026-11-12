@@ -1,3 +1,7 @@
+// Semantic update cost computation using NLI model predictions
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
 #include "tracelib/treedist/costModels/semanticUpdateCost.hpp"
 
 #include <tracelib/treedist/modelWrappers/onnxTextEmbedder.hpp>

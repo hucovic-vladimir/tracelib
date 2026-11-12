@@ -1,3 +1,9 @@
+// Contains the orchestrator for the TED computation
+// TODO: needs some refactoring
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
+
 #include "callingContextTree.hpp"
 #include <algorithm>
 #include <limits>
@@ -8,13 +14,17 @@
 #include <tracelib/treedist/costModels/unitCostModel.hpp>
 #include <tracelib/treedist/dpTable.hpp>
 #include <tracelib/treedist/strategyTable.hpp>
-#include <tracelib/treedist/boundaryPathIndexer.hpp>
+#include <tracelib/treedist/treeIndexer.hpp>
 #include <tracelib/treedist/strategyComputation.hpp>
 #include <tracelib/treedist/flatMatrix.hpp>
 
 namespace tedDetail {
 
 template<class NodeData, class CostModel = UnitCostModel>
+
+// TED class, that acts as the orchestrator for TED computation. Instantiated by
+// the TED methods on CCTree. Calls strategy computation, then computes the distance table 
+// then calls reconstruction and backtracking to produce edit script.
 class TED {
 public:
 	TED(CCTree<NodeData>& left, CCTree<NodeData>& right, CostModel costModelValue, StrategyType strategy = StrategyType::APTED)
@@ -63,8 +73,30 @@ public:
 	}
 
 private:
-	// --- Scratch workspace for single-path functions ---
+	// Context for spfInner decomposition
+	struct SpfInnerContext {
+		int currentSubtreePreL2;
+		int subtreeSize2;
+		int rightBasePreL;
+		int rightBasePreR;
 
+		int startPathNode;
+		int endPathNode;
+		int leftBasePreL;
+		int leftBasePreR;
+		int endPathNodePreR;
+		int startPathNodePreR;
+		int endPathNodeParent;
+		int endPathNodeParentPreR;
+		bool leftPart;
+		bool rightPart;
+
+		int currentForestSize1 = 0;
+		unsigned long currentForestCost1 = 0;
+		unsigned long minCost = 0;
+	};
+
+	// Stores SPF arrays in separate struct to avoid repeated allocations
 	struct SinglePathStorage {
 		std::vector<int> keyRoots{};
 		FlatMatrix<unsigned long> forestdist{};
@@ -92,7 +124,7 @@ private:
 		}
 	};
 
-	// --- Edit script reconstruction ---
+	// Edit script reconstruction
 
 	static CCTNode<NodeData>& getNodeByPostOrder(const TreeIndexer<NodeData>& indexer, int postOrderId) {
 		return *indexer.preLToNode.at(indexer.data.postLToPreL.at(postOrderId));
@@ -270,7 +302,7 @@ private:
 		);
 	}
 
-	// --- Single-path function declarations (definitions in tedSinglePathImpl.hpp) ---
+	// Single-path function declarations (definitions in tedSinglePathImpl.hpp)
 
 	unsigned long getBoundaryDeltaValue(
 		const TreeIndexer<NodeData>& leftIndexer, int leftPreL,
@@ -309,13 +341,13 @@ private:
 		bool treesSwapped = false
 	);
 
-	unsigned long spfL(
+	unsigned long spfLeft(
 		TreeIndexer<NodeData>& leftIndexer,
 		TreeIndexer<NodeData>& rightIndexer,
 		bool treesSwapped = false
 	);
 
-	unsigned long spfR(
+	unsigned long spfRight(
 		TreeIndexer<NodeData>& leftIndexer,
 		TreeIndexer<NodeData>& rightIndexer,
 		bool treesSwapped = false
@@ -330,11 +362,27 @@ private:
 		int pathLeafPreL
 	);
 
-	unsigned long spfA(
+	unsigned long spfInner(
 		TreeIndexer<NodeData>& leftIndexer,
 		TreeIndexer<NodeData>& rightIndexer,
 		int pathLeafPreL, PathType pathType,
 		bool treesSwapped = false
+	);
+
+	void spfInnerRightDecomposition(
+		TreeIndexer<NodeData>& leftIndexer,
+		TreeIndexer<NodeData>& rightIndexer,
+		PathType pathType,
+		bool treesSwapped,
+		SpfInnerContext& ctx
+	);
+
+	void spfInnerLeftDecomposition(
+		TreeIndexer<NodeData>& leftIndexer,
+		TreeIndexer<NodeData>& rightIndexer,
+		PathType pathType,
+		bool treesSwapped,
+		SpfInnerContext& ctx
 	);
 
 	unsigned long runDeltaSinglePath(
@@ -344,8 +392,7 @@ private:
 		bool treesSwapped = false
 	);
 
-	// --- Distance computation ---
-
+	// Distance computation
 	unsigned long computeDistanceTable() {
 		leftTree.assignPostOrderIds();
 		rightTree.assignPostOrderIds();
@@ -443,7 +490,7 @@ private:
 		);
 	}
 
-	// --- Data members ---
+	// Data members
 
 	CCTree<NodeData>& leftTree;
 	CCTree<NodeData>& rightTree;
@@ -457,10 +504,8 @@ private:
 
 } // namespace tedDetail
 
-// Single-path function method definitions (out-of-class, in separate impl header)
+// TODO refactor this - put TED into separate header
 #include <tracelib/treedist/tedSinglePathImpl.hpp>
-
-// --- CCTree method implementations: default ---
 
 template<class NodeData>
 unsigned long CCTree<NodeData>::treeEditDistance(CCTree<NodeData>& other) {
@@ -485,8 +530,6 @@ TreeEditDistance<NodeData> CCTree<NodeData>::treeEditScript(CCTree<NodeData>& ot
 	tedDetail::TED<NodeData, CostModel> ted(*this, other, costModel);
 	return ted.computeEditScript();
 }
-
-// --- CCTree method implementations: with strategy selection ---
 
 template<class NodeData>
 template<class CostModel>

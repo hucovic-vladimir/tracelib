@@ -1,3 +1,7 @@
+// ONNX wrapper for text embedding models with configurable pooling
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
 #include "tracelib/treedist/modelWrappers/onnxTextEmbedder.hpp"
 
 #include "tracelib/treedist/modelWrappers/detail/onnxTextRuntime.hpp"

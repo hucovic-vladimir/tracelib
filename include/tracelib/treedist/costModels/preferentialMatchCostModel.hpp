@@ -1,3 +1,7 @@
+// Cost model preferring matches by penalizing insert/delete proportionally to subtree size
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
 #pragma once
 
 #include <tracelib/treedist/common.hpp>

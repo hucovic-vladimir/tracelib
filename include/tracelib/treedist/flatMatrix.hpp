@@ -1,3 +1,7 @@
+// Row-major flat matrix container for dense 2D storage
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
 #ifndef TRACELIB_TREEDIST_FLAT_MATRIX_HPP
 #define TRACELIB_TREEDIST_FLAT_MATRIX_HPP
 
@@ -8,6 +12,7 @@
 
 namespace tedDetail {
 
+// Flat matrix implementation with row-major order, used for DP tables storage
 template <class T>
 struct FlatMatrix {
 	std::size_t numRows = 0;

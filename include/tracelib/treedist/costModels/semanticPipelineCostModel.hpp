@@ -1,3 +1,7 @@
+// Pipeline cost model combining semantic and syntactic function name similarity
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
 #pragma once
 
 #include <tracelib/treedist/common.hpp>
@@ -156,9 +160,9 @@ SemanticPipelineState buildSemanticPipelineState(
 	}
 
 	if(!uniqueNames.empty()) {
-		std::cerr << "[SemanticPipeline] Embedding " << uniqueNames.size() << " unique names:\n";
+		//std::cerr << "[SemanticPipeline] Embedding " << uniqueNames.size() << " unique names:\n";
 		for(std::string_view name : uniqueNames) {
-			std::cerr << "  - \"" << name << "\"\n";
+			//std::cerr << "  - \"" << name << "\"\n";
 		}
 		std::vector<std::vector<float>> vectors = embedder.embedFunctionNames(uniqueNames);
 		for(std::size_t i = 0; i < uniqueNames.size(); ++i) {
@@ -173,7 +177,7 @@ SemanticPipelineState buildSemanticPipelineState(
 	return state;
 }
 
-// --- Model 1: Word containment + Levenshtein (no embedding) ---
+// Model 1: Word containment + Levenshtein
 
 struct WordLevCostConfig {
 	unsigned long baseCost = 1UL;
@@ -312,7 +316,7 @@ auto makeWordLevCostModel(
 	};
 }
 
-// --- Model 2: Word containment + Levenshtein + Embedding ---
+// Model 2: Word containment + Levenshtein + Embedding
 
 struct WordLevEmbCostConfig {
 	unsigned long baseCost = 1UL;
@@ -443,9 +447,9 @@ struct NliPipelineState {
 		tracelib::NLIPrediction pred = nliModel->predict(leftPremise, rightHypothesis);
 		const float denom = pred.entailment + pred.contradiction;
 		const float score = denom > 0.0F ? pred.entailment / denom : 0.5F;
-		std::cerr << "[NLI] \"" << leftName << "\" vs \"" << rightName
-		          << "\" E=" << pred.entailment << " C=" << pred.contradiction
-		          << " N=" << pred.neutral << " score=" << score << "\n";
+		//std::cerr << "[NLI] \"" << leftName << "\" vs \"" << rightName
+		//          << "\" E=" << pred.entailment << " C=" << pred.contradiction
+		//          << " N=" << pred.neutral << " score=" << score << "\n";
 		nliScoreCache.emplace(std::move(key), score);
 		return score;
 	}
@@ -529,7 +533,7 @@ inline void precomputeNliScores(
 	}
 
 	if(pending.empty()) {
-		std::cerr << "[NLI] Batch-precomputed 0 scores\n";
+		//std::cerr << "[NLI] Batch-precomputed 0 scores\n";
 		return;
 	}
 
@@ -549,15 +553,15 @@ inline void precomputeNliScores(
 		std::string key = p.leftName < p.rightName
 			? p.leftName + '\0' + p.rightName
 			: p.rightName + '\0' + p.leftName;
-		std::cerr << "[NLI] \"" << p.leftName << "\" vs \"" << p.rightName
-		          << "\" E=" << pred.entailment << " C=" << pred.contradiction
-		          << " N=" << pred.neutral << " score=" << score << "\n";
+		//std::cerr << "[NLI] \"" << p.leftName << "\" vs \"" << p.rightName
+		//          << "\" E=" << pred.entailment << " C=" << pred.contradiction
+		//         << " N=" << pred.neutral << " score=" << score << "\n";
 		state.nliScoreCache.emplace(std::move(key), score);
 	}
-	std::cerr << "[NLI] Batch-precomputed " << pending.size() << " scores\n";
+	//std::cerr << "[NLI] Batch-precomputed " << pending.size() << " scores\n";
 }
 
-// --- Model 3: Cascade NLI (majority-containment → Levenshtein → embedding → NLI) ---
+// Model 3: Cascade NLI (majority-containment -> Levenshtein -> embedding -> NLI)
 
 struct CascadeNliCostConfig {
 	unsigned long baseCost = 1UL;

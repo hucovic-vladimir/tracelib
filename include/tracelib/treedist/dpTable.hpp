@@ -1,3 +1,7 @@
+// Dynamic programming table for forest distance computation in tree edit distance
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
 #ifndef TRACELIB_TREEDIST_DP_TABLE_HPP
 #define TRACELIB_TREEDIST_DP_TABLE_HPP
 

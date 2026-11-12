@@ -343,15 +343,61 @@ public:
      * @param threshold the threshold value of occurrence frequency for functions in their contexts
      */
     void prune(long long int threshold);
+
+
+    /**
+		 * TODO remove before merging.
+     * @brief Computes the tree edit distance with the Zhang-Shasha algorithm. Superseded by @treeEditScript, remove later.
+     * @param other the tree to compute the edit script and distance to
+     */
     std::pair<int, std::vector<Operation<CCTNode<NodeData>>>> zhangShashaDistance(CCTree<NodeData>& other);
+
+    /**
+     * @brief Computes the tree edit distance (returns number only) with the AP-TED algorithm.
+     * @param other the tree to compute the edit script and distance to
+     */
     unsigned long treeEditDistance(CCTree<NodeData>& other);
+
+    /**
+     * @brief Computes the tree edit distance (returns number only) with the AP-TED algorithm.
+     * @param other the tree to compute the edit script and distance to
+		 * @param costModel the cost model to use for computing the edit distance
+     */
     template<class CostModel>
     unsigned long treeEditDistance(CCTree<NodeData>& other, CostModel costModel);
-    TreeEditDistance<NodeData> treeEditScript(CCTree<NodeData>& other);
-    template<class CostModel>
-    TreeEditDistance<NodeData> treeEditScript(CCTree<NodeData>& other, CostModel costModel);
+
+		/** 
+		 * @brief Computes the tree edit distance (returns number only) with the AP-TED algorithm.
+		 * @param other the tree to compute the edit script and distance to
+		 * @param costModel the cost model to use for computing the edit distance
+		 * @param strategy the strategy to use. Supported strategies: RTED, APTED
+		 */
     template<class CostModel>
     unsigned long treeEditDistance(CCTree<NodeData>& other, CostModel costModel, StrategyType strategy);
+
+		/** 
+		 * @brief Computes the tree edit distance and the edit script with the AP-TED algorithm.
+		 * @param other the tree to compute the edit script and distance to
+		 * @return the tree edit distance and the edit script
+		 */
+    TreeEditDistance<NodeData> treeEditScript(CCTree<NodeData>& other);
+
+		/** 
+		 * @brief Computes the tree edit distance and the edit script with the AP-TED algorithm.
+		 * @param other the tree to compute the edit script and distance to
+		 * @param costModel the cost model to use for computing the edit distance
+		 * @return the tree edit distance and the edit script
+		 */
+
+    template<class CostModel>
+    TreeEditDistance<NodeData> treeEditScript(CCTree<NodeData>& other, CostModel costModel);
+
+		/** 
+		 * @brief Computes the tree edit distance and the edit script with the AP-TED algorithm.
+		 * @param other the tree to compute the edit script and distance to
+		 * @param costModel the cost model to use for computing the edit distance
+		 * @return the tree edit distance and the edit script
+		 */
     template<class CostModel>
     TreeEditDistance<NodeData> treeEditScript(CCTree<NodeData>& other, CostModel costModel, StrategyType strategy);
 

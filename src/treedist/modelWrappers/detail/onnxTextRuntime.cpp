@@ -1,3 +1,7 @@
+// ONNX Runtime utilities for text model tokenization and inference
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
 #include "tracelib/treedist/modelWrappers/detail/onnxTextRuntime.hpp"
 
 #include <algorithm>

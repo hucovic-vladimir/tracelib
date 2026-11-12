@@ -1,3 +1,7 @@
+// Pre-computed tree traversal index data for tree edit distance algorithms
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
 #ifndef TRACELIB_TREEDIST_TREE_INDEX_DATA_HPP
 #define TRACELIB_TREEDIST_TREE_INDEX_DATA_HPP
 
@@ -22,9 +26,9 @@ struct TreeIndexData {
 	std::vector<bool> nodeTypeH{};
 	std::vector<int> heavyPathLeaf{};
 
-	std::vector<unsigned long> preLToKrSum{};
-	std::vector<unsigned long> preLToRevKrSum{};
-	std::vector<unsigned long> preLToDescSum{};
+	std::vector<unsigned long> keyrootSums{};
+	std::vector<unsigned long> reverseKeyrootSums{};
+	std::vector<unsigned long> descendantSums{};
 
 	int leafLeftmostChildCount = 0;
 	int leafRightmostChildCount = 0;

@@ -1,3 +1,7 @@
+// Cost model using Levenshtein distance on function names for tree edit distance
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
 #pragma once
 
 #include <tracelib/treedist/common.hpp>
@@ -240,11 +244,6 @@ auto makeLevenshteinFunctionNameCostModel(
 			const auto& left,
 			const auto& right
 		) -> unsigned long {
-			// The inner TED loops call updateCost extremely often. Looking up function
-			// names in an unordered_map<string_view,...> here still hashes and compares
-			// strings on every call, which dominated runtime. We precompute one stable
-			// name id per node (indexed by postorder) so the hot path becomes a single
-			// matrix lookup into the already precomputed rename-cost table.
 			const std::size_t leftIndex = leftNameIndexByPostOrder->at(left.postOrderId);
 			const std::size_t rightIndex = rightNameIndexByPostOrder->at(right.postOrderId);
 			return precomputedCosts->lookupByIndex(leftIndex, rightIndex);

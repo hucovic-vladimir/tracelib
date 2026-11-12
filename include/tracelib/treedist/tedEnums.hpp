@@ -1,3 +1,7 @@
+// Enumerations for tree edit distance algorithm (side, path type, strategy)
+// Author: Vladimir Hucovic
+// FIT VUT 2026
+
 #ifndef TRACELIB_TREEDIST_TED_ENUMS_HPP
 #define TRACELIB_TREEDIST_TED_ENUMS_HPP
 
