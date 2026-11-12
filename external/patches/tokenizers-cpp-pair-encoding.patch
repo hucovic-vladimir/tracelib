@@ -1,0 +1,288 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 65bfd26..d3382e3 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -148,6 +148,10 @@ find_program(CARGO_EXECUTABLE cargo
+  HINTS "${CARGO_HOME}"
+  PATH_SUFFIXES "bin")
+ mark_as_advanced(CARGO_EXECUTABLE)
++find_program(RUSTC_EXECUTABLE rustc
++ HINTS "${CARGO_HOME}"
++ PATH_SUFFIXES "bin")
++mark_as_advanced(RUSTC_EXECUTABLE)
+ 
+ # NOTE: need to use cmake -E env to be portable in win
+ add_custom_command(
+@@ -156,12 +160,16 @@ add_custom_command(
+   ${CMAKE_COMMAND} -E env
+   CARGO_TARGET_DIR=${TOKENIZERS_CPP_CARGO_TARGET_DIR}
+   ${CARGO_EXTRA_ENVS}
++  RUSTC=${RUSTC_EXECUTABLE}
+   RUSTFLAGS="${TOKENIZERS_CPP_RUST_FLAGS}"
+   ${CARGO_EXECUTABLE} build ${TOKENIZERS_CPP_CARGO_FLAGS}
+   WORKING_DIRECTORY ${TOKENIZERS_CPP_CARGO_SOURCE_PATH}
+   POST_BUILD COMMAND
+   ${CMAKE_COMMAND} -E copy
+   ${TOKENIZERS_RUST_LIB} "${CMAKE_CURRENT_BINARY_DIR}"
++  DEPENDS
++  ${TOKENIZERS_CPP_CARGO_SOURCE_PATH}/Cargo.toml
++  ${TOKENIZERS_CPP_CARGO_SOURCE_PATH}/src/lib.rs
+ )
+ 
+ set(
+diff --git a/include/tokenizers_c.h b/include/tokenizers_c.h
+index 4276ee8..3e92f4b 100644
+--- a/include/tokenizers_c.h
++++ b/include/tokenizers_c.h
+@@ -21,6 +21,14 @@ typedef struct {
+     size_t len;
+ } TokenizerEncodeResult;
+ 
++typedef struct {
++    int* token_ids;
++    int* attention_mask;
++    int* token_type_ids;
++    size_t len;
++    int has_token_type_ids;
++} TokenizerPairEncodeResult;
++
+ TokenizerHandle tokenizers_new_from_str(const char* json, size_t len);
+ 
+ TokenizerHandle byte_level_bpe_tokenizers_new_from_str(const char* vocab, size_t vocab_len,
+@@ -35,6 +43,12 @@ void tokenizers_encode_batch(TokenizerHandle handle, const char** data, size_t*
+ 
+ void tokenizers_free_encode_results(TokenizerEncodeResult* results, size_t num_seqs);
+ 
++void tokenizers_encode_pair(TokenizerHandle handle, const char* left, size_t left_len,
++                            const char* right, size_t right_len, int add_special_token,
++                            TokenizerPairEncodeResult* result);
++
++void tokenizers_free_pair_encode_results(TokenizerPairEncodeResult* results, size_t num_seqs);
++
+ void tokenizers_decode(TokenizerHandle handle, const uint32_t* data, size_t len,
+                        int skip_special_token);
+ 
+diff --git a/include/tokenizers_cpp.h b/include/tokenizers_cpp.h
+index d37aa57..f0ceb68 100644
+--- a/include/tokenizers_cpp.h
++++ b/include/tokenizers_cpp.h
+@@ -7,11 +7,18 @@
+ #define TOKENIZERS_CPP_H_
+ 
+ #include <memory>
++#include <stdexcept>
+ #include <string>
+ #include <vector>
+ 
+ namespace tokenizers {
+ 
++struct TokenizerPairEncoding {
++  std::vector<int32_t> token_ids;
++  std::vector<int32_t> attention_mask;
++  std::vector<int32_t> token_type_ids;
++};
++
+ /*!
+  * \brief a universal tokenizer that loads
+  *  either HF's tokenizer or sentence piece,
+@@ -44,6 +51,18 @@ class Tokenizer {
+     return ret;
+   }
+ 
++  /*!
++   * \brief Encode a native text pair, including tokenizer-provided masks and token type ids.
++   * \param left The first input text.
++   * \param right The second input text.
++   * \returns The encoded token ids, attention mask, and token type ids where available.
++   */
++  virtual TokenizerPairEncoding EncodePair(const std::string& left, const std::string& right) {
++    (void)left;
++    (void)right;
++    throw std::runtime_error("This tokenizer does not support native pair encoding.");
++  }
++
+   /*!
+    * \brief Decode token ids into text.
+    * \param text The token ids.
+diff --git a/rust/src/lib.rs b/rust/src/lib.rs
+index 2697ca1..d53ffcd 100644
+--- a/rust/src/lib.rs
++++ b/rust/src/lib.rs
+@@ -2,9 +2,11 @@
+ use ahash::AHashMap;
+ use serde_json::Value;
+ use std::str::FromStr;
++use std::ptr;
+ use tokenizers::models::bpe::BPE;
+ use tokenizers::pre_tokenizers::byte_level::ByteLevel;
+ use tokenizers::tokenizer::Tokenizer;
++use tokenizers::EncodeInput;
+ 
+ pub struct TokenizerWrapper {
+     tokenizer: Tokenizer,
+@@ -21,6 +23,21 @@ pub struct TokenizerEncodeResult {
+     len: usize,
+ }
+ 
++#[repr(C)]
++pub struct TokenizerPairEncodeResult {
++    token_ids: *mut u32,
++    attention_mask: *mut u32,
++    token_type_ids: *mut u32,
++    len: usize,
++    has_token_type_ids: i32,
++}
++
++pub struct PairEncodingParts {
++    token_ids: Vec<u32>,
++    attention_mask: Vec<u32>,
++    token_type_ids: Vec<u32>,
++}
++
+ impl TokenizerWrapper {
+     pub fn from_str(json: &str) -> TokenizerWrapper {
+         TokenizerWrapper {
+@@ -102,11 +119,38 @@ impl TokenizerWrapper {
+         return results;
+     }
+ 
++    pub fn encode_pair(
++        &mut self,
++        left: &str,
++        right: &str,
++        add_special_tokens: bool,
++    ) -> PairEncodingParts {
++        let encoded = self
++            .tokenizer
++            .encode(
++                EncodeInput::Dual(left.into(), right.into()),
++                add_special_tokens,
++            )
++            .unwrap();
++        PairEncodingParts {
++            token_ids: encoded.get_ids().to_vec(),
++            attention_mask: encoded.get_attention_mask().to_vec(),
++            token_type_ids: encoded.get_type_ids().to_vec(),
++        }
++    }
++
+     pub fn decode(&mut self, ids: &[u32], skip_special_tokens: bool) {
+         self.decode_str = self.tokenizer.decode(ids, skip_special_tokens).unwrap();
+     }
+ }
+ 
++fn into_raw_parts(values: Vec<u32>) -> *mut u32 {
++    if values.is_empty() {
++        return ptr::null_mut();
++    }
++    Box::into_raw(values.into_boxed_slice()) as *mut u32
++}
++
+ #[no_mangle]
+ extern "C" fn tokenizers_new_from_str(input_cstr: *const u8, len: usize) -> *mut TokenizerWrapper {
+     unsafe {
+@@ -197,6 +241,59 @@ extern "C" fn tokenizers_free_encode_results(results: *mut TokenizerEncodeResult
+     }
+ }
+ 
++#[no_mangle]
++extern "C" fn tokenizers_encode_pair(
++    handle: *mut TokenizerWrapper,
++    left_cstr: *const u8,
++    left_len: usize,
++    right_cstr: *const u8,
++    right_len: usize,
++    add_special_tokens: i32,
++    out_result: *mut TokenizerPairEncodeResult,
++) {
++    unsafe {
++        let left = std::str::from_utf8(std::slice::from_raw_parts(left_cstr, left_len)).unwrap();
++        let right = std::str::from_utf8(std::slice::from_raw_parts(right_cstr, right_len)).unwrap();
++        let encoded = (*handle).encode_pair(left, right, add_special_tokens != 0);
++        let len = encoded.token_ids.len();
++        let has_token_type_ids = if encoded.token_type_ids.is_empty() { 0 } else { 1 };
++        *out_result = TokenizerPairEncodeResult {
++            token_ids: into_raw_parts(encoded.token_ids),
++            attention_mask: into_raw_parts(encoded.attention_mask),
++            token_type_ids: into_raw_parts(encoded.token_type_ids),
++            len: len,
++            has_token_type_ids: has_token_type_ids,
++        };
++    }
++}
++
++#[no_mangle]
++extern "C" fn tokenizers_free_pair_encode_results(
++    results: *mut TokenizerPairEncodeResult,
++    num_seqs: usize,
++) {
++    unsafe {
++        let slice = std::slice::from_raw_parts_mut(results, num_seqs);
++        for result in &mut *slice {
++            if !result.token_ids.is_null() {
++                drop(Box::from_raw(std::slice::from_raw_parts_mut(result.token_ids, result.len)));
++            }
++            if !result.attention_mask.is_null() {
++                drop(Box::from_raw(std::slice::from_raw_parts_mut(
++                    result.attention_mask,
++                    result.len,
++                )));
++            }
++            if !result.token_type_ids.is_null() {
++                drop(Box::from_raw(std::slice::from_raw_parts_mut(
++                    result.token_type_ids,
++                    result.len,
++                )));
++            }
++        }
++    }
++}
++
+ #[no_mangle]
+ extern "C" fn tokenizers_decode(
+     handle: *mut TokenizerWrapper,
+diff --git a/src/huggingface_tokenizer.cc b/src/huggingface_tokenizer.cc
+index 6cbe0d8..7644d49 100644
+--- a/src/huggingface_tokenizer.cc
++++ b/src/huggingface_tokenizer.cc
+@@ -8,8 +8,19 @@
+ #include <tokenizers_cpp.h>
+ 
+ #include <cassert>
++#include <cstddef>
+ 
+ namespace tokenizers {
++namespace {
++
++std::vector<int32_t> copyResultVector(const int* values, std::size_t len) {
++  if (values == nullptr || len == 0) {
++    return {};
++  }
++  return std::vector<int32_t>(values, values + len);
++}
++
++}  // namespace
+ /*!
+  * \brief A simple c++ header of tokenizer via C API.
+  */
+@@ -71,6 +82,20 @@ class HFTokenizer : public Tokenizer {
+     return EncodeBatch(texts, false);
+   }
+ 
++  TokenizerPairEncoding EncodePair(const std::string& left, const std::string& right) final {
++    TokenizerPairEncodeResult result;
++    tokenizers_encode_pair(handle_, left.data(), left.length(), right.data(), right.length(),
++                           /*add_special_token=*/1, &result);
++
++    TokenizerPairEncoding ret{
++        copyResultVector(result.token_ids, result.len),
++        copyResultVector(result.attention_mask, result.len),
++        result.has_token_type_ids ? copyResultVector(result.token_type_ids, result.len)
++                                  : std::vector<int32_t>{}};
++    tokenizers_free_pair_encode_results(&result, 1);
++    return ret;
++  }
++
+   // use i32 to be consistent with sentencepiece
+   std::string Decode(const std::vector<int32_t>& ids, bool skip_special_tokens) {
+     tokenizers_decode(handle_, reinterpret_cast<const uint32_t*>(ids.data()), ids.size(),

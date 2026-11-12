@@ -103,3 +103,42 @@ int main() {
   return 0;
 }
 ```
+
+## Tree Edit Distance (TED) extension
+
+`include/tracelib/treeDist.hpp` and `include/tracelib/treedist/` / `src/treedist/` add tree edit
+distance between CCTs (APTED and RTED decomposition strategies, pluggable cost models).
+Original library author: Peter Mocary; TED extension: Vladimír Hucovič.
+
+### Build without model / embedding support (default)
+
+```bash
+cmake -S . -B build -G Ninja
+cmake --build build
+sudo cmake --install build
+```
+
+Requires only the base prerequisites above. ONNX Runtime, Rust, `tokenizers-cpp` and model files are not needed.
+
+### Build with model / embedding support
+
+Needed for `tracelib::OnnxTextEmbedder`, the NLI / cross-encoder wrappers and semantic cost models.
+
+Extra requirements:
+
+- ONNX Runtime discoverable through pkg-config (`brew install onnxruntime`)
+- Rust / Cargo (`brew install rust`)
+- `external/tokenizers-cpp` – not tracked in this repo; set it up with
+  `external/setup-tokenizers-cpp.sh`, which clones upstream at a pinned commit and applies
+  `external/patches/tokenizers-cpp-pair-encoding.patch` (native text-pair encoding).
+
+```bash
+external/setup-tokenizers-cpp.sh
+cmake -S . -B build -G Ninja -DTRACELIB_ENABLE_EMBEDDINGS=ON
+cmake --build build
+sudo cmake --install build
+```
+
+Exported ONNX models (`model.onnx` + `tokenizer.json`) are **not** stored in this repository.
+In the thesis workspace they live in `../models/<model-name>/` (see `../AGENTS.md`); model paths are
+passed to the wrappers at runtime by the calling program.

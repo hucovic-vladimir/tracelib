@@ -2,3 +2,10 @@
 cmake-build-debug
 build
 .cache
+external/tokenizers-cpp/
+external/tokenizers-cpp-build/
+models/
+.venv/
+compile_commands.json
+.claude/
+build*/
