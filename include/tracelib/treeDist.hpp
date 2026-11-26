@@ -138,11 +138,26 @@ private:
 		return indexer.preLToSumInsCost.at(indexer.preLByNode.at(&root));
 	}
 
+	// Distance between the subtrees rooted at leftRoot and rightRoot when the two roots are mapped:
+	// delta(leftRoot, rightRoot) (distance between their child forests) + cost of mapping the roots.
+	//
+	// The delta must be read through getBoundaryDeltaValue, not directly from distanceTable: the
+	// single-path functions never store delta for pairs where one subtree is a single node (they
+	// derive it from subtree cost sums on the fly), so those cells keep the table's initial value 0.
+	// Reading them raw made the edit-script reconstruction treat mapping a leaf onto a larger
+	// subtree as free, producing scripts that cost more than the computed distance.
 	unsigned long getKnownMappedTreeDistanceFromDelta(
 		CCTNode<NodeData>& leftRoot,
-		CCTNode<NodeData>& rightRoot
+		CCTNode<NodeData>& rightRoot,
+		const TreeIndexer<NodeData>& leftIndexer,
+		const TreeIndexer<NodeData>& rightIndexer
 	) {
-		return distanceTable.readOriented(leftRoot, rightRoot) + costMatch(costModel, leftRoot, rightRoot);
+		// Preorder indices come from the postorder ids (array lookup, no hashing): this runs once
+		// per forest-distance cell during reconstruction.
+		return getBoundaryDeltaValue(
+			leftIndexer, leftIndexer.data.postLToPreL[static_cast<int>(leftRoot.postOrderId)],
+			rightIndexer, rightIndexer.data.postLToPreL[static_cast<int>(rightRoot.postOrderId)]
+		) + costMatch(costModel, leftRoot, rightRoot);
 	}
 
 	FlatMatrix<unsigned long> computeKnownForestDistanceMatrix(
@@ -186,7 +201,9 @@ private:
 						const std::size_t rightLldCol = static_cast<std::size_t>(rightLld - rightBasePostL);
 						pairCandidate = forestdist.at(leftLldRow, rightLldCol) + getKnownMappedTreeDistanceFromDelta(
 							leftNode,
-							rightNode
+							rightNode,
+							leftIndexer,
+							rightIndexer
 						);
 					}
 
